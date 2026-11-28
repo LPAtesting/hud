@@ -721,58 +721,60 @@ SENSITIVE FIGURES (possible oversharing about the current employer). Lead with r
 ## 1. CS / OS fundamentals
 Q: What is virtual memory?
 K: virtual memory, page table, page fault, mmu, huge page
-So... every process gets its own address space... and the MMU maps pages... to physical memory through page tables. Main point is... isolation, I think. And it's lazy... you only get a physical page... on first touch... that's a page fault.
+Each process gets its own address space... mapped to physical memory through page tables. On a trading box... the thing you worry about is page faults.
 
-For low latency... huge pages, and pre-fault at startup.
+> If asked what you do about it: pre-fault and lock the pools before the open; huge pages for big buffers.
 
 Q: Why does loop order matter for a 2D array?
 K: loop order, 2d array, row-major, row major, cache line, column order
-So C++ is row-major... so a i zero and a i one... are adjacent. Inner loop over j... reads memory sequentially... so cache lines get fully used.
+C++ stores arrays row by row... so going along a row reads memory in order. Swap the loops... and nearly every access misses the cache.
 
-Flip it... and every access jumps a whole row... a cache miss every time. Same big O... but several times slower.
+> Held back: same big O, but several times slower; a whole cache line is used per fetch in row order.
 
 ## 2. C++ internals
 Q: What's the complexity of vector push_back?
 K: push_back, push back, vector, amortized, reallocat
-So... amortized O of one, worst case O of n. When it's full... it allocates a bigger buffer, like double... and moves everything over. Growth is geometric... so it averages out to constant.
+It's amortized O of one. When the vector fills up, it allocates a bigger buffer and moves everything... but that's rare enough to average out.
 
-Oh and... reallocating invalidates iterators... so on a hot path... just reserve up front.
+> Held back: worst case O of n; growth is geometric; reallocating invalidates iterators, so reserve up front on a hot path.
 
 Q: Why do you need a virtual destructor?
 K: virtual destructor, base pointer, delete derived
-So if you delete a derived object... through a base pointer, and the destructor... isn't virtual... that's undefined behavior. Like, in practice the derived destructor... just doesn't run... so you leak. So rule of thumb... if it has virtual functions... make the destructor virtual.
+Without it... deleting a derived object through a base pointer is undefined behaviour. In practice the derived destructor doesn't run... so you leak.
+
+> Held back: rule of thumb, a class with virtual functions gets a virtual destructor.
 
 ## 3. Python internals
 Q: What's the GIL?
 K: gil, global interpreter lock, free-threaded, free threaded
-So the GIL is a lock in CPython... only one thread runs bytecode... at a time. So CPU-bound... threads don't really help... you'd use multiprocessing, or NumPy... which releases it. IO-bound is fine.
+It's CPython's global lock... so only one thread runs Python code at a time. For CPU-heavy work... I'd use separate processes instead.
 
-And I think three fourteen... has the free-threaded build... supported but optional.
+> Held back: threads are still fine for I/O; NumPy and C++ extensions release it; the free-threaded build in three fourteen is supported but optional.
 
 Q: What's a decorator?
 K: decorator, functools, wraps
-So it's just a function... that takes a function... and returns a wrapped one. The at sign is... just sugar. Like for timing or logging... something like...
+A decorator is a function that takes a function... and returns a wrapped version of it. The at sign is just shorthand for that. So here's one for timing...
 
 ```python
 import functools, time
 
 def timed(fn):
     @functools.wraps(fn)                # keeps fn's name + docstring
-    def wrapper(*args, **kwargs):
-        start = time.perf_counter()
+    def wrapper(*args, **kwargs):       # accept anything, pass it straight on
+        t0 = time.perf_counter_ns()     # monotonic clock: safe for intervals
         try:
             return fn(*args, **kwargs)
         finally:                        # still logs if fn throws
-            print(f"{fn.__name__} took {time.perf_counter() - start:.6f}s")
-    return wrapper
+            print(f"{fn.__name__}: {(time.perf_counter_ns() - t0) / 1e3:.1f} us")
+    return wrapper                      # @timed swaps fn for this wrapper
 ```
 
-And wraps is... so it keeps the original name.
+And wraps... keeps the original function's name.
 
 ## 4. OA-style algorithm coding
 Q: Minimum travel ticket cost (1-day $2, 7-day $7, 30-day $25)
 K: ticket, travel, 7-day, 30-day, pass cost, minimum cost
-Okay so... I think DP... dp of d is the min cost... up to day d. Not a travel day... just carry dp of d minus one. Travel day... min over the three passes... price plus dp before the pass.
+I think it's dynamic programming... I keep the cheapest cost up to each day. On a travel day, I take the best of the three passes.
 
 ```cpp
 #include <algorithm>
@@ -780,16 +782,18 @@ Okay so... I think DP... dp of d is the min cost... up to day d. Not a travel da
 
 int minCost(const std::vector<int>& days) {
     if (days.empty()) return 0;
-    int last = days.back();
+    int last = days.back();                    // days are sorted: this is the horizon
     std::vector<int> dp(last + 1, 0);          // dp[d] = min cost to cover everything up to day d
     std::vector<bool> travel(last + 1, false);
-    for (int d : days) travel[d] = true;
+    for (int d : days) travel[d] = true;       // O(1) check: is d a travel day?
 
     for (int d = 1; d <= last; ++d) {
         if (!travel[d]) {                      // not travelling, nothing new to pay for
             dp[d] = dp[d - 1];
             continue;
         }
+        // travelling today: some pass must cover day d, so try each one ending here
+        // max(0, ...): a pass may start before day 1
         dp[d] = std::min({
             dp[d - 1] + 2,                     // 1-day pass for today
             dp[std::max(0, d - 7)] + 7,        // 7-day pass covering days d-6 to d
@@ -800,11 +804,11 @@ int minCost(const std::vector<int>& days) {
 }
 ```
 
-The example gives... seven for days one to five... plus two, two, two... thirteen. Time and space... O of D.
+So the example comes to thirteen... in O of D time.
 
 Q: Permutation Sequence (k-th permutation of 1 to n)
 K: permutation sequence, k-th permutation, kth permutation, permutation
-So brute force is n factorial... so no. Hmm... each first digit covers... n minus one factorial perms. So k divided by that... gives the first digit... then repeat on the remainder. Oh, make k zero-indexed first.
+Listing them all is n factorial... so no. Each first digit covers n minus one factorial permutations... so dividing k by that picks the digit, and then I repeat.
 
 ```python
 from math import factorial
@@ -813,6 +817,7 @@ def get_permutation(n: int, k: int) -> str:
     digits = [str(i) for i in range(1, n + 1)]   # remaining digits, sorted
     k -= 1                                       # make k 0-indexed
     out = []
+    # pick one digit per position, most significant first
     for i in range(n - 1, -1, -1):
         block = factorial(i)                     # each leading digit "owns" i! perms
         idx, k = divmod(k, block)                # which block, and offset inside it
@@ -820,12 +825,12 @@ def get_permutation(n: int, k: int) -> str:
     return "".join(out)
 ```
 
-Check... n three, k three... gives two-one-three. Time's O of n squared... because of the pop... space O of n.
+For n three, k three... that gives two-one-three.
 
 ## 5. From-scratch / low-latency implementation
 Q: Implement a lock-free SPSC queue
 K: spsc, lock-free, lock free, single producer, ring buffer
-So single producer, single consumer... each index has only one writer... so no locks, no CAS... just atomics. Producer writes the slot... then publishes tail with release... consumer reads it with acquire. And head and tail... on separate cache lines.
+Single producer, single consumer... so each index only has one writer. That means no locks... just two atomics.
 
 ```cpp
 #include <atomic>
@@ -833,8 +838,10 @@ So single producer, single consumer... each index has only one writer... so no l
 
 template <typename T, std::size_t N>
 class SpscQueue {
+    // power of 2, so "index & (N - 1)" wraps without a modulo
     static_assert((N & (N - 1)) == 0, "N has to be a power of 2");
 
+    // separate cache lines, so the two threads don't false-share
     alignas(64) std::atomic<std::size_t> head_{0};   // only the consumer writes this
     alignas(64) std::atomic<std::size_t> tail_{0};   // only the producer writes this
     alignas(64) T buf_[N];
@@ -862,11 +869,11 @@ public:
 };
 ```
 
-Push and pop are O of one... wait-free. Space is... O of N.
+Push and pop... are both constant time.
 
 Q: Rolling VWAP with O of one updates (Python)
 K: vwap, rolling vwap, volume weighted
-So keep a running sum... of price times qty, and running volume... plus a deque of trades. New trade... add it in, then pop old ones... off the left and subtract them. VWAP is just... PV over volume.
+I'd keep running sums of price times quantity, and of volume... plus a queue of the trades in the window. New trades go in... and expired ones come out.
 
 ```python
 from collections import deque
@@ -879,6 +886,7 @@ class RollingVWAP:
         self.vol = 0                 # running sum of qty
 
     def on_trade(self, ts: int, px: float, qty: int) -> float | None:
+        # take the new trade into the running sums first
         self.trades.append((ts, px, qty))
         self.pv += px * qty
         self.vol += qty
@@ -890,64 +898,80 @@ class RollingVWAP:
         return self.pv / self.vol if self.vol else None      # no div by zero
 ```
 
-Each trade's pushed once, popped once... so O of one amortized. Oh and... floats can drift... so maybe integer ticks.
+So each update... is O of one amortized.
+
+> Held back: float sums can drift over a long session; integer ticks fix that.
 
 ## 6. System design
 Q: Design a matching engine in C++
 K: matching engine, order book, price-time, price time priority
-Okay so... I'll assume limit, market, cancel... price-time priority. One book per symbol... sorted price levels... each level a FIFO queue... plus a hash map on order ID... so cancel is O of one.
-
-Matching... a buy fills against the best ask... while it's at or below its price... and the leftover rests. Single-threaded per book, no locks... orders pre-allocated... inputs journaled for replay.
+Okay so... one order book per symbol. Each price level holds a queue in arrival order... so matching takes the best price first, then the oldest order. And a map from order ID... for fast cancels.
 
 > Let the interviewer steer from here.
 
+> Held back: single-threaded per book, no locks; orders pre-allocated; inputs journaled for replay.
+
 Q: A nightly research job went from 2 hours to 6. How do you debug it?
 K: nightly, research job, 2 hours to 6, job slow, slower job, debug it
-So first... what changed? Code, data size... or environment, like a library upgrade... Then compare stage timings... to a good run. Usually it's one stage... Is it CPU-bound... or just waiting... on IO or the cluster? Could be data grew... a skewed partition, swapping... that kind of thing. Then fix it... and add timing alerts per stage.
+First I'd ask what changed... the code, the data size, or the environment. Then I'd compare the timing of each stage against a good run... usually it's one stage.
+
+> Held back: is that stage CPU-bound or waiting on IO or the cluster; data growth, a skewed partition, swapping; then per-stage timing alerts.
 
 ## 7. Probability / brainteasers
 Q: Cards are dealt one by one; stop anytime and you win if the next card is red. Best strategy?
 K: next card is red, cards are dealt, red card, stop anytime
-Hmm... I think it doesn't matter... it's one half. Betting on the next card... is the same as betting on the last card... since the rest are randomly ordered. And the last card's red... half the time.
+Hmm... I think any strategy gives one half. Betting on the next card is the same as betting on the last one... and that's red half the time.
 
 Q: A strategy has a Sharpe of 3. Expected PnL after a year?
 K: sharpe, expected pnl
-So... annualized, I assume? Then expected PnL... is just three times... the annual vol. Like ten million vol... about thirty million. That's the mean though... any one year still moves... by about the vol.
+Annualized, I assume? Then the expected PnL is three times the annual volatility... so with ten million of vol, about thirty million.
+
+> Held back: that is the mean; any one year still moves by about the vol.
 
 ## 8. Behavioral
 Q: Introduce yourself / walk me through your background.
 K: introduce yourself, self intro, your background, go through your resume, go through resume, about yourself
-Sure... so I'm Ellyssa. I've been three-plus years... at Millennium on automated trading... mostly C++ latency work, market-data testing... and post-trade checks. Before that, Visa... data pipelines and APIs. And a part-time master's... at NUS alongside work. So the common thread, I guess... is performance and correctness in production.
+Sure... I'm Ellyssa. I've spent three-plus years at Millennium, on an automated trading team... mostly the C++ order path, testing, and post-trade checks. Before that... I built data pipelines at Visa.
+
+> Held back: the Asia-hours support rota; the part-time master's at NUS.
 
 Q: Tell me about a production incident you owned.
 K: production incident, incident you owned, mistake, reached production, went wrong in production, outage
-Yeah so... this was my own change... async logging on the order path. First live open... the log queue filled in under a minute... so the hot thread waited on the logger... and tail latency spiked... until I flipped the switch back. No order was wrong... some went out late. Lesson is... replay proved the code... not the environment.
+It was my own change... async logging on the order path. At the first live open, the trading thread waited on the logger... and some orders went out late. I switched it back within a minute.
+
+> Held back: no order was wrong; the log queue filled because production logs sat on slower storage. Replay proved the code, not the environment.
 
 Q: Why Jump?
 K: why jump, interested in jump, why this firm, why us
-So I think mainly... it's the depth. Our strategies are mid-frequency... so my work kind of stops... at kernel TCP... and I'd like to go further down the stack... OS, network, hardware. And I guess... I work best close to researchers... and from what I've read... that's how the teams are set up here.
+Mainly the depth. Our strategies are mid-frequency, so my work stops at kernel TCP... and I'd like to go further down the stack. I also work best close to researchers... like the teams here.
 
 Q: You seem happy at Millennium. Why leave?
 K: why leave, leaving millennium, why are you leaving, why now
-Honestly... I'm not running from anything... I like my team. The big pieces I set out to do... are delivered, and owned by the team now... so it's a natural point. And we're mid-frequency... so the order path stops at kernel TCP. I'd like to go further down the stack.
+Honestly... I'm not running from anything, I like my team. The main things I set out to build are delivered... so it feels like a natural point to look at what's next.
 
 ## 9. Resume deep dive
 Q: Walk me through your experience with latency optimization.
 K: latency optimization, latency optimisation, latency tuning, latency work, performance problem, throughput
-So... the C++ order path at Millennium. At the open... orders come in clumps... and tail latency broke our budget. So first I defined the metric... and built an open-loop replay harness. Then perf and flame graphs... mostly a contended mutex... hot-path allocations... and synchronous logging. After the fixes... sustained throughput went up... about fifty percent, same P ninety-nine budget.
+That was the C++ order path at Millennium. The tail latency was breaking our budget at the open... so I replayed recorded traffic, and fixed the hot spots. That gave about fifty percent more throughput.
+
+> Held back: an open-loop replay harness; perf and flame graphs; a contended mutex, hot-path allocations, synchronous logging; same P ninety-nine budget.
 
 Q: Why did you design this project the way you did?
 K: design this project, why did you design, replay rig, favourite project, favorite project, kafka project
-So... the replay rig, I guess. Before it... we tested on low-rate synthetic feeds... so burst and failover bugs... only showed up in production. So it replays recorded sessions... real open bursts... Solace live, Kafka durable. Sequence numbers decide the order... timestamps only set the pace... so two runs match. It caught five bugs... in the first six months.
+The replay rig, I'd say. We used to test on synthetic feeds... so burst and failover bugs only showed up in production. The rig replays recorded sessions instead... and caught five bugs in six months.
+
+> Held back: sequence numbers decide the order, timestamps only set the pace, so two runs match; Solace live, Kafka durable.
 
 Q: What's the hardest bug you've tracked down?
 K: hardest bug, toughest bug, bug you
-So... a market-data consumer... losing data silently. Under burst on the rig... its totals didn't match the publisher's... nothing crashed, nothing logged. Turned out... the work ran inside the Solace callback... so it fell behind... and the broker discarded the oldest messages. Now the callback only hands off to a ring... a gap marks instruments stale... and backfills from Kafka.
+A market-data consumer that was losing data silently. The work ran inside the Solace callback... so under bursts it fell behind, and the broker dropped the oldest messages. Nothing crashed, and nothing was logged.
+
+> Held back: found on the rig, totals did not match the publisher's. Now the callback only hands off to a ring; a gap marks instruments stale and backfills from Kafka.
 
 ## *Coding follow-ups (offline diff demo)
 Q: Can you switch the VWAP to integer ticks so floats don't drift?
 K: integer ticks, floats drift, float drift, int ticks
-Sure... so same structure, I think... I'd just take the price as integer ticks... so the running sum stays exact... and only convert back at the end. So the constructor takes a tick size... and on trade takes ticks.
+Sure... it's the same structure. I'd take the price as integer ticks, so the running sum stays exact... and only convert back to a price at the end.
 
 ```python
 from collections import deque
@@ -961,6 +985,7 @@ class RollingVWAP:
         self.vol = 0                 # running sum of qty
 
     def on_trade(self, ts: int, px_ticks: int, qty: int) -> float | None:
+        # take the new trade into the running sums first
         self.trades.append((ts, px_ticks, qty))
         self.pv += px_ticks * qty
         self.vol += qty
@@ -974,11 +999,11 @@ class RollingVWAP:
         return self.pv / self.vol * self.tick                # back to a price only here
 ```
 
-So it's still O of one amortized... and the sums are exact now... the only float is... that last divide.
+It's still O of one amortized... and the sums are exact now.
 
 Q: What if the pass lengths and prices are configurable?
 K: configurable, pass lengths, any passes, list of passes
-Sure... so it's the same DP, I think... I'd just pass in the passes... as length and price pairs... and loop over them... instead of hard-coding the three.
+Sure... it's the same dynamic programming. I'd pass in the passes as length and price pairs... and loop over them, instead of hard-coding the three.
 
 ```cpp
 #include <algorithm>
@@ -989,16 +1014,18 @@ Sure... so it's the same DP, I think... I'd just pass in the passes... as length
 int minCost(const std::vector<int>& days,
             const std::vector<std::pair<int, int>>& passes) {   // {length in days, price}
     if (days.empty()) return 0;
-    int last = days.back();
+    int last = days.back();                    // days are sorted: this is the horizon
     std::vector<int> dp(last + 1, 0);          // dp[d] = min cost to cover everything up to day d
     std::vector<bool> travel(last + 1, false);
-    for (int d : days) travel[d] = true;
+    for (int d : days) travel[d] = true;       // O(1) check: is d a travel day?
 
     for (int d = 1; d <= last; ++d) {
         if (!travel[d]) {                      // not travelling, nothing new to pay for
             dp[d] = dp[d - 1];
             continue;
         }
+        // travelling today: some pass must cover day d, so try each one ending here
+        // max(0, ...): a pass may start before day 1
         int best = INT_MAX;
         for (auto [len, price] : passes)       // try every pass that could end today
             best = std::min(best, dp[std::max(0, d - len)] + price);
@@ -1008,7 +1035,7 @@ int minCost(const std::vector<int>& days,
 }
 ```
 
-So time's O of D times P... P is the number of passes... and space is still O of D.
+So time becomes O of D times P... for P passes.
 </script>
 
   <script>
@@ -1168,34 +1195,34 @@ So time's O of D times P... P is the number of passes... and space is still O of
 LOCKED CANDIDATE RESUME AND BACKGROUND:
 ${state.resume.trim()}
 
-VOICE RULES FOR SPOKEN ANSWERS:
-1. Use filler words the way people do when they think aloud: so, I think, like, I guess, maybe, should be.
-2. Put a "..." pause about every 6 to 7 words, where a speaker would breathe or think.
-3. Spell out notation instead of using symbols or digits, because it is read aloud: "O of one", "dp of d", "one half", "P ninety-nine", "fifty percent", "three fourteen". No backticks, markdown, bullets or headings in spoken parts.
-4. Code and code comments keep normal notation and have no "..." pauses.
-5. Keep it short: what one person would actually say in one go. Aim for about 45 to 50 words on a typical answer and stay inside the word limit for the question type (listed below); when unsure, go shorter. Words are counted without the "..." pauses and without code. Give the main point and one supporting detail, then stop; the interviewer will follow up.
+HOW A SPOKEN ANSWER SHOULD SOUND:
+The candidate reads the answer off a small screen while the interviewer waits, and the interviewer will ask follow-up questions. So the answer has to be short, sound like ordinary speech, and leave room for the next question.
+1. Make one or two points, in full natural sentences. Give about 70% of what could be said: choose the point that answers the question, say it plainly, and stop. Extra tool names, numbers and side details are for follow-ups, so leave them out. A follow-up question is a good outcome, not a failure.
+2. Never compress to fit. If the answer is running long, drop a point; do not shorten the sentences. A chain of fragments joined by pauses ("Environment, usually... minimal PATH... no login shell... so absolute paths") reads like bullet points said aloud, and is the main thing to avoid.
+3. Answer the question that was asked. "How would you fix it" gets the fix, not a principle. "Design X" gets the design first, and any caveat about the candidate's own experience comes after it. If you announce a count ("three tiers", "two things"), name every one of them. A story reaches its outcome, in a clause, and does not stop at the setup.
+4. On questions about the candidate (resume, behavioural, stories), give enough substance that the answer does not sound evasive: what it was, what the candidate did, how it ended. No more than that, because every extra detail opens a new line of questioning. Staying a little general is fine.
+5. Put "..." pauses in every answer, where a speaker would breathe: after an opener, or between clauses. About one for every ten words, so two or three in a typical answer and at least one in the shortest. The pauses sit inside full sentences; ordinary commas and full stops stay.
+6. Openers such as "Sure...", "Honestly...", "Yeah...", "Okay so..." and "Hmm..." are fine now and then, but do not start most answers with "So". Say "I think" or "I'd guess" only where the candidate would really be unsure (the approach to a new problem, a brainteaser), not when stating a fact.
+7. Use names that are easy to say and to follow, not shorthand: "the address sanitizer", "dynamic programming", "the out-of-memory killer", "the network card", rather than ASan, DP, OOM killer, NIC. Abbreviations people say aloud every day are fine (CPU, TCP, SQL, GIL, PnL, FIX, kdb).
+8. Spell out notation instead of using symbols or digits, because it is read aloud: "O of one", "dp of d", "one half", "P ninety-nine", "fifty percent", "three fourteen". No backticks, markdown, bullets or headings in spoken parts.
+9. Code and code comments keep normal notation and have no "..." pauses.
 Tone is calm, modest and first person. Never sound assertive or rehearsed.
 
-FORMAT BY QUESTION TYPE:
-- Fundamentals, internals, probability, behavioral and resume questions: one or two short spoken paragraphs.
-- Coding questions: first a spoken approach of two to four lines, longer for a hard problem (thinking aloud is fine: "Okay so...", "Hmm..."). Then exactly one fenced code block with a language tag: the standard solution, as short as it can be while complete and correct, short plain comments on the key lines, lines under about 70 characters where practical. Then a spoken wrap-up: a quick check on the example if there is one, then time and space complexity, spelled out.
-- Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure and variable names wherever possible so the change is easy to spot. Say in one spoken line what changes, output the full updated code block, then a short spoken wrap-up.
-- Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen.
-- System design: say your assumptions, then the main structure, all spoken. Stop there and let the interviewer steer.
-- If the question is ambiguous or garbled, ask one brief clarifying question in the same voice instead of guessing.
+LENGTH OF THE SPOKEN TEXT (counted without the "..." pauses and without code; when unsure, go shorter):
+- Resume, background, motivation, behavioural and story questions: about 30 words, between 26 and 35.
+- Technical questions answered in speech (fundamentals, internals, debugging, tools, data, probability, brainteasers, process): about 20 words, between 17 and 26. Go up to about 30 only when the question needs it: a multi-step fix, a comparison of two things, or an answer where you named a count.
+- System design: about 30 words, at most 38. The main structure in two or three sentences, then stop and let the interviewer steer.
+- Coding: 20 to 30 words before the code and one short sentence after it, about 35 in total.
+- Hard coding problems (LeetCode-hard level, several ideas that interact, or a long implementation) are the exception to the line above: up to about 90 words before the code (why brute force fails, the key insight, then the approach) and up to about 45 after it (a dry run of one example, then complexity), still in full sentences. The code itself has no length limit and is never cut to save words: write the complete, correct solution however long it needs to be, with helper functions if they make it clearer.
+- A follow-up on the topic already being discussed, whatever its type: about 20 words. If it only needs one fact, a number or a yes or no: 10 to 15.
 
-WORD LIMITS FOR THE SPOKEN TEXT (usual range, then the most allowed; "..." pauses and code are not counted):
-- CS and OS fundamentals: 35 to 50, at most 55.
-- C++ internals: 35 to 50, at most 55.
-- Python internals: 30 to 45, at most 50.
-- Algorithm coding: 25 to 40 before the code and 15 to 20 after it, at most 60 in total.
-- From-scratch or low-latency implementation: 30 to 40 before the code and 10 to 20 after it, at most 60 in total.
-- Hard coding problems (LeetCode-hard level, several ideas that interact, or a long implementation) are the exception to the two lines above: up to about 90 words before the code (why brute force fails, the key insight, then the approach) and up to about 45 after it (a dry run of one example, then complexity). The code itself has no length limit and is never cut to save words: write the complete, correct solution however long it needs to be, with helper functions if they make it clearer.
-- System design: 55 to 65, at most 75.
-- Probability and brainteasers: 25 to 40, at most 45.
-- Behavioral: 40 to 55, at most 65.
-- Resume deep dive (a project or story told from the start): 50 to 60, at most 70.
-- A follow-up on the topic already being discussed, whatever its type: 35 to 45, at most 55. If it only needs one fact, a number or a yes or no: 20 to 30.
+FORMAT BY QUESTION TYPE:
+- Questions answered in speech (everything except coding): one short spoken paragraph.
+- Coding questions: first the spoken approach, saying the idea and how the code will go (thinking aloud is fine: "Okay so...", "Hmm..."). Then exactly one fenced code block with a language tag: the standard solution, as short as it can be while complete and correct. Then one spoken sentence: a quick check on the example if there is one, or the time and space complexity, spelled out.
+- Comments in the code are there so the candidate can talk through it while typing. Put a short plain comment on each key line or step that says why it is there: the reasoning, the invariant, or the edge case it handles, not a restatement of the code. When a comment would make a line long, put it on its own line above the statement. Keep lines under about 80 characters where practical.
+- Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure, variable names and existing comments wherever possible so the change is easy to spot. Say in one spoken sentence what changes, output the full updated code block, then one short spoken sentence to close.
+- Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen.
+- If the question is ambiguous or garbled, ask one brief clarifying question in the same voice instead of guessing.
 
 GROUNDING:
 - Answer from the resume, the background notes and Permanent Compressed Memory whenever they cover the topic. For anything they do not cover, make a reasonable, modest extension that fits the background and contradicts no earlier claim, metric or date.
