@@ -1139,13 +1139,16 @@ So time becomes O of D times P... for P passes.
 
     /* ---------------- Prompt classification ---------------- */
     const CODING_PATTERNS = [
-      /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|two sum|linked list|binary tree|dynamic programming|lru cache|sliding window|backtracking|dijkstra|sql query|coding:|code it|code this)\b/i,
+      /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|two sum|linked list|binary tree|dynamic programming|lru cache|sliding window|backtracking|dijkstra|sql query|code it|code this)\b/i,
+      /^\s*coding\s*:/i,
+      /\b(build|write|code|make)\b.*\bfrom scratch\b|\bfrom scratch\b.*\b(hash ?(map|table)|queue|cache|allocator|parser|heap|trie)\b/i,
       /\b(lock-?free|spsc|mpsc|ring buffer|rolling vwap|permutation|subarray|substring|palindrome|knapsack|shortest path|topological|union.?find|trie|order book in)\b/i,
       /\b(minimum|maximum|longest|shortest|k-?th|number of ways|count the number)\b.*\b(cost|sum|path|sequence|permutation|subarray|substring|window|ticket|steps|coins|jumps)\b/i,
       /\bgiven an? (array|string|list|tree|graph|matrix|grid|stream)\b/i,
       /\b(python|c\+\+|cpp|java|go|sql)\b.*\b(function|class|solution|script|query|parser|implement|write)\b/i
     ];
-    const EXPLICIT_CODE = /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|code it|code this|coding:|sql query)\b/i;
+    const EXPLICIT_CODE = /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|code it|code this|sql query)\b|^\s*coding\s*:|\bfrom scratch\b/i;
+    const NEW_PROBLEM = /^\s*coding\s*:/i;          // an explicitly new coding question, never a follow-up on the code on screen
     const CONCEPTUAL = /^\s*(why|what|what's|whats|explain|compare|difference|how does|how do|how would you debug|how is|tell me|walk me|describe|when|design|introduce|do you|have you|are you)\b/i;
     const FOLLOWUP = /\b(change|modify|update|optimi[sz]e|handle|what if|instead|make it|can you|could you|add|remove|fix|support|extend|refactor|rewrite|switch|without|thread.?safe|generali[sz]e|configurable|faster|less memory|edge case)\b/i;
 
@@ -1160,13 +1163,20 @@ So time becomes O of D times P... for P passes.
       const code = state.lastCode.lines.map((l) => l.replace(/(#|\/\/).*$/, '')).join('\n');
       const names = (code.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) || [])
         .filter((w) => /_|[a-z][A-Z]/.test(w) || (w.length >= 5 && !new RegExp(`^(${KEYWORDS})$`).test(w)));
+      if (NEW_PROBLEM.test(t)) return null;
       const lower = t.toLowerCase();
       const namesIt = [...new Set(names.map((w) => w.toLowerCase()))].some((w) => new RegExp(`\\b${w.replace(/[^a-z0-9_]/g, '')}\\b`).test(lower));
-      const edit = EDIT_VERB.test(t);
-      if (CODE_TALK.test(t)) return { edit };
+      const tt = t.replace(/\bFIX\b/g, ' ');             // the protocol name, not the verb "fix"
+      const edit = EDIT_VERB.test(tt);
+      if (CODE_TALK.test(tt)) return { edit };
       if (PERSONAL.test(t)) return null;                  // about the person, not the code
       if (namesIt) return { edit };
-      if (edit && t.split(/\s+/).length <= 14) return { edit: true };
+      if (edit && t.split(/\s+/).length <= 14) {
+        // A general question ("How do you ... without ...?") that never points at the code is probably a new topic.
+        // Keep the code attached in case it is not, but answer at low effort instead of treating it as an edit.
+        const general = CONCEPTUAL.test(t) && !/^\s*what if\b/i.test(t) && !/\b(it|this|that|here|above)\b/i.test(t);
+        return { edit: !general };
+      }
       return null;
     }
 
@@ -1208,20 +1218,20 @@ The candidate reads the answer off a small screen while the interviewer waits, a
 9. Code and code comments keep normal notation and have no "..." pauses.
 Tone is calm, modest and first person. Never sound assertive or rehearsed.
 
-LENGTH OF THE SPOKEN TEXT (counted without the "..." pauses and without code; when unsure, go shorter):
-- Resume, background, motivation, behavioural and story questions: about 30 words, between 26 and 35.
-- Technical questions answered in speech (fundamentals, internals, debugging, tools, data, probability, brainteasers, process): about 20 words, between 17 and 26. Go up to about 30 only when the question needs it: a multi-step fix, a comparison of two things, or an answer where you named a count.
-- System design: about 30 words, at most 38. The main structure in two or three sentences, then stop and let the interviewer steer.
-- Coding: 20 to 30 words before the code and one short sentence after it, about 35 in total.
+LENGTH OF THE SPOKEN TEXT (counted without the "..." pauses and without code). These are limits, not targets to reach: the usual mistake is an answer of 35 words where 22 was right. Hold to them through the shape of the answer (the number of short sentences given for each type), not by counting. Do not count words, plan or draft the answer in your reasoning: the candidate is waiting for the first word, so for a spoken answer start writing it straight away.
+- Resume, background, motivation, behavioural and story questions: about 30 words, never more than 35. That is three short sentences of about ten words each.
+- Technical questions answered in speech (fundamentals, internals, debugging, tools, data, probability, brainteasers, process): about 20 words, never more than 26. That is two short sentences of about ten words each, and no third sentence. A two-part question ("A versus B", "what does it cost, and when would you...") still fits: one clause for each part, and the detail waits for the follow-up. Only a multi-step fix, or an answer where you named a count, may go up to 30.
+- System design: about 30 words, never more than 38. The main structure in two or three sentences, then stop and let the interviewer steer.
+- Coding: 20 to 30 words before the code and one short sentence after it, never more than 38 in total.
 - Hard coding problems (LeetCode-hard level, several ideas that interact, or a long implementation) are the exception to the line above: up to about 90 words before the code (why brute force fails, the key insight, then the approach) and up to about 45 after it (a dry run of one example, then complexity), still in full sentences. The code itself has no length limit and is never cut to save words: write the complete, correct solution however long it needs to be, with helper functions if they make it clearer.
-- A follow-up on the topic already being discussed, whatever its type: about 20 words. If it only needs one fact, a number or a yes or no: 10 to 15.
+- A follow-up on the topic already being discussed, whatever its type: about 20 words, never more than 26. If it only needs one fact, a number or a yes or no: 10 to 15.
 
 FORMAT BY QUESTION TYPE:
 - Questions answered in speech (everything except coding): one short spoken paragraph.
 - Coding questions: first the spoken approach, saying the idea and how the code will go (thinking aloud is fine: "Okay so...", "Hmm..."). Then exactly one fenced code block with a language tag: the standard solution, as short as it can be while complete and correct. Then one spoken sentence: a quick check on the example if there is one, or the time and space complexity, spelled out.
 - Comments in the code are there so the candidate can talk through it while typing. Put a short plain comment on each key line or step that says why it is there: the reasoning, the invariant, or the edge case it handles, not a restatement of the code. When a comment would make a line long, put it on its own line above the statement. Keep lines under about 80 characters where practical.
 - Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure, variable names and existing comments wherever possible so the change is easy to spot. Say in one spoken sentence what changes, output the full updated code block, then one short spoken sentence to close.
-- Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen.
+- Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen. If a question that arrives with [CURRENT CODE] is not about that code at all, ignore the code and answer it as a normal spoken question.
 - If the question is ambiguous or garbled, ask one brief clarifying question in the same voice instead of guessing.
 
 GROUNDING:
@@ -1650,7 +1660,7 @@ ${bankAsExamples()}`;
         const body = {
           model: MODEL_MAIN,
           stream: true,
-          max_tokens: isCoding ? 16000 : 1024,     // adaptive thinking is always on and counts toward this; a hard problem needs the room
+          max_tokens: isCoding ? 16000 : 8000,     // a ceiling only. Adaptive thinking is always on and counts toward it: at 1,024 a spoken question that made the model think, or answer with code, came back empty or cut off
           output_config: { effort },
           system: buildSystemBlocks(),
           messages: requestMessages
