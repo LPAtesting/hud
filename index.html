@@ -156,9 +156,14 @@
       padding: 1px 5px; border-radius: 4px;
     }
 
-    /* Phone: approach → code → wrap-up in reading order. Wide: spoken left, code right. */
+    /* Phone: approach → code → wrap-up in reading order. Wide (Mac): the code moves to its own pane on the left. */
     .split { display: flex; flex-direction: column; gap: 10px; }
     .codewrap { min-width: 0; }
+
+    /* Work area: one column on a phone; on a wide screen the code pane, a drag bar and the text column sit side by side */
+    .work { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .talk { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+    .code-pane, .pane-grip, .code-ref { display: none; }
     /* Code from earlier turns steps aside; tap its bar to bring it back */
     .code-card.gone .code-scroll, .code-card.gone .code-btns { display: none; }
     .code-card.gone .code-head { cursor: pointer; border-bottom: none; min-height: 36px; }
@@ -180,6 +185,21 @@
     }
     .code-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .code-meta .upd { color: var(--ok); font-weight: 600; }
+    /* Changed line ranges are buttons: nothing scrolls by itself, a click takes you to the change */
+    .jump {
+      font: inherit; font-weight: 600; color: var(--ok); cursor: pointer;
+      background: rgba(47, 125, 91, 0.12); border: 1px solid rgba(47, 125, 91, 0.45);
+      border-radius: 5px; padding: 1px 6px; margin-left: 4px;
+    }
+    .chg-pill {
+      position: absolute; right: 16px; z-index: 3; display: none;
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ok); cursor: pointer;
+      background: #DDF1E6; border: 1px solid rgba(47, 125, 91, 0.55); border-radius: 999px; padding: 5px 11px;
+      box-shadow: 0 2px 8px rgba(31, 30, 29, 0.14);
+    }
+    .chg-pill.show { display: block; }
+    #chgUp { top: 50px; }
+    #chgDown { bottom: 14px; }
     .code-btns { display: flex; gap: 5px; flex-shrink: 0; }
     .code-btn {
       min-height: 36px; min-width: 52px; padding: 0 9px; border-radius: 7px;
@@ -211,6 +231,9 @@
     tr.del .cline { background: rgba(191, 59, 51, 0.10); color: #A08A8A; text-decoration: line-through; text-decoration-color: rgba(191, 59, 51, 0.5); }
     tr.del .gutter { background: #FBE9E7; color: var(--err); box-shadow: inset 3px 0 0 rgba(191, 59, 51, 0.6); }
     tr.del .tk-c, tr.del .tk-k, tr.del .tk-s, tr.del .tk-n { color: inherit; }
+    /* A fresh update, or a change you jumped to, flashes once and settles back to its normal mark */
+    @keyframes rowflash { 0%, 40% { background: rgba(240, 176, 32, 0.6); } }
+    .code-card.flash tr.add .cline, .code-card.flash tr.mod .cline, .code-card.flash tr.del .cline, tr.hit .cline { animation: rowflash 2s ease-out; }
     tr.fold-div { display: none; cursor: pointer; }
     tr.fold-div .cline { color: var(--muted); font-family: var(--sans); font-size: 12px; padding-top: 7px; padding-bottom: 7px; background: var(--surface); }
     tr.fold-div .gutter { background: var(--surface); padding-top: 7px; }
@@ -374,8 +397,53 @@
       .stat-grid { grid-template-columns: repeat(4, 1fr); }
       .btn-row { grid-template-columns: repeat(4, 1fr); }
     }
+    /* ---------- Mac and other wide screens: code pane on the left, spoken text on the right, each with its own scroll ---------- */
     @media (min-width: 900px) {
-      .ctx-badge { display: block; }
+      .app { max-width: none; }
+      .work { flex-direction: row; }
+      .code-pane {
+        display: flex; flex-direction: column; position: relative;
+        flex: 0 0 var(--codew, 60%); min-width: 0; background: var(--code-bg);
+      }
+      .code-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      .code-pane .code-card { flex: 1; min-height: 0; display: flex; flex-direction: column; border: none; border-radius: 0; }
+      .code-pane .code-head { min-height: 40px; padding: 4px 8px 4px 14px; flex-shrink: 0; }
+      .code-pane .code-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 0 56px; }
+      .code-pane.pending .code-meta::after { content: ' · updating…'; color: var(--warn); font-weight: 600; }
+      .pane-empty { margin: auto; max-width: 30em; text-align: center; color: var(--muted); font-size: 13px; padding: 24px; }
+      .pane-grip {
+        display: block; flex: 0 0 7px; cursor: col-resize; touch-action: none;
+        background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+      }
+      .pane-grip:hover, .pane-grip.drag { background: rgba(201, 100, 66, 0.4); }
+      .talk { min-width: 320px; }
+      /* the code itself lives in the pane; the text column keeps a small marker where the code goes */
+      .stream .codewrap.main .code-card { display: none; }
+      .code-ref {
+        display: inline-block; font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+        border: 1px dashed var(--border); border-radius: 8px; padding: 3px 9px;
+      }
+      .say, .saychunk { max-width: 46em; }
+      .composer { flex-direction: column; align-items: stretch; gap: 6px; }
+      .ctl-row { height: auto; flex-wrap: wrap; row-gap: 6px; }
+      .ctl-row > .pills:first-child { order: -2; }
+      .ctx-badge { display: block; order: -1; flex: 1; padding: 0 4px; }
+    }
+    /* Mouse and trackpad: smaller controls, hover states, thin scrollbars */
+    @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+      .topbar { min-height: 44px; }
+      .btn-top { min-height: 30px; border-radius: 7px; }
+      .btn-top.icon { width: 32px; }
+      .pill { min-height: 28px; }
+      .round-btn { min-height: 32px; }
+      .code-btn { min-height: 26px; min-width: 0; }
+      .prompt-input { min-height: 40px; font-size: 15px; padding: 9px 12px; }
+      .send-btn { height: 40px; }
+      .btn-top:hover, .code-btn:hover, .round-btn:hover, .seg-btn:hover, .bank-q:hover { border-color: var(--accent); }
+      .pill:not(.active):hover { color: var(--text); }
+      .turn:not(:last-child):hover { opacity: 1; }
+      .jump:hover, .chg-pill:hover { background: #C9E8D6; }
+      .stream, .code-scroll, .modal, .textarea { scrollbar-width: thin; scrollbar-color: #CFCBBD transparent; }
     }
     /* Short viewports (keyboard up on a foldable, phone landscape): tighten chrome */
     @media (max-height: 460px) {
@@ -410,6 +478,14 @@
       </div>
     </header>
 
+    <div class="work" id="work">
+    <aside id="codePane" class="code-pane" aria-label="Code">
+      <div id="codeBody" class="code-body"></div>
+      <button id="chgUp" class="chg-pill" onclick="jumpChange(-1)"></button>
+      <button id="chgDown" class="chg-pill" onclick="jumpChange(1)"></button>
+    </aside>
+    <div id="paneGrip" class="pane-grip" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
+    <div class="talk">
     <main id="stream" class="stream"></main>
 
     <footer class="composer">
@@ -429,10 +505,13 @@
       </div>
       <div class="input-row">
         <textarea id="promptInput" class="prompt-input" rows="1" placeholder="Type the question…" enterkeyhint="send"
+          title="Enter sends · Shift+Enter adds a line · ⌘K jumps here · Esc stops the answer"
           autocapitalize="sentences" autocomplete="off" oninput="autoGrow(this)" onkeydown="onInputKey(event)"></textarea>
         <button id="sendBtn" class="send-btn" onclick="onSendOrStop()">Send</button>
       </div>
     </footer>
+    </div>
+    </div>
   </div>
 
   <!-- Question bank -->
@@ -627,6 +706,7 @@
       </div>
 
       <button class="btn-top" style="min-height:42px" onclick="closeModal('settingsModal'); openModal('resumeModal')">Edit resume background</button>
+      <span class="hint">On a Mac or any wide window the code sits in its own pane on the left and the spoken text on the right, each with its own scroll. Drag the bar between them to resize (double-click resets it). When code is updated nothing scrolls: the changed lines are marked, and the green line numbers in the code header take you to them. Code is written in Python unless the question names another language. Keys: ⌘K jumps to the question box, Esc stops an answer or closes a panel.</span>
     </div>
   </div>
 
@@ -776,32 +856,26 @@ Q: Minimum travel ticket cost (1-day $2, 7-day $7, 30-day $25)
 K: ticket, travel, 7-day, 30-day, pass cost, minimum cost
 I think it's dynamic programming... I keep the cheapest cost up to each day. On a travel day, I take the best of the three passes.
 
-```cpp
-#include <algorithm>
-#include <vector>
+```python
+def min_cost(days: list[int]) -> int:
+    if not days:
+        return 0
+    last = days[-1]                      # days are sorted: this is the horizon
+    travel = set(days)                   # O(1) check: is d a travel day?
+    dp = [0] * (last + 1)                # dp[d] = min cost to cover everything up to day d
 
-int minCost(const std::vector<int>& days) {
-    if (days.empty()) return 0;
-    int last = days.back();                    // days are sorted: this is the horizon
-    std::vector<int> dp(last + 1, 0);          // dp[d] = min cost to cover everything up to day d
-    std::vector<bool> travel(last + 1, false);
-    for (int d : days) travel[d] = true;       // O(1) check: is d a travel day?
-
-    for (int d = 1; d <= last; ++d) {
-        if (!travel[d]) {                      // not travelling, nothing new to pay for
-            dp[d] = dp[d - 1];
-            continue;
-        }
-        // travelling today: some pass must cover day d, so try each one ending here
-        // max(0, ...): a pass may start before day 1
-        dp[d] = std::min({
-            dp[d - 1] + 2,                     // 1-day pass for today
-            dp[std::max(0, d - 7)] + 7,        // 7-day pass covering days d-6 to d
-            dp[std::max(0, d - 30)] + 25       // 30-day pass covering days d-29 to d
-        });
-    }
-    return dp[last];
-}
+    for d in range(1, last + 1):
+        if d not in travel:              # not travelling, nothing new to pay for
+            dp[d] = dp[d - 1]
+            continue
+        # travelling today: some pass must cover day d, so try each one ending here
+        # max(0, ...): a pass may start before day 1
+        dp[d] = min(
+            dp[d - 1] + 2,               # 1-day pass for today
+            dp[max(0, d - 7)] + 7,       # 7-day pass covering days d-6 to d
+            dp[max(0, d - 30)] + 25,     # 30-day pass covering days d-29 to d
+        )
+    return dp[last]
 ```
 
 So the example comes to thirteen... in O of D time.
@@ -1005,34 +1079,24 @@ Q: What if the pass lengths and prices are configurable?
 K: configurable, pass lengths, any passes, list of passes
 Sure... it's the same dynamic programming. I'd pass in the passes as length and price pairs... and loop over them, instead of hard-coding the three.
 
-```cpp
-#include <algorithm>
-#include <climits>
-#include <utility>
-#include <vector>
+```python
+def min_cost(days: list[int], passes: list[tuple[int, int]]) -> int:
+    # passes: (length in days, price) pairs
+    if not days:
+        return 0
+    last = days[-1]                      # days are sorted: this is the horizon
+    travel = set(days)                   # O(1) check: is d a travel day?
+    dp = [0] * (last + 1)                # dp[d] = min cost to cover everything up to day d
 
-int minCost(const std::vector<int>& days,
-            const std::vector<std::pair<int, int>>& passes) {   // {length in days, price}
-    if (days.empty()) return 0;
-    int last = days.back();                    // days are sorted: this is the horizon
-    std::vector<int> dp(last + 1, 0);          // dp[d] = min cost to cover everything up to day d
-    std::vector<bool> travel(last + 1, false);
-    for (int d : days) travel[d] = true;       // O(1) check: is d a travel day?
-
-    for (int d = 1; d <= last; ++d) {
-        if (!travel[d]) {                      // not travelling, nothing new to pay for
-            dp[d] = dp[d - 1];
-            continue;
-        }
-        // travelling today: some pass must cover day d, so try each one ending here
-        // max(0, ...): a pass may start before day 1
-        int best = INT_MAX;
-        for (auto [len, price] : passes)       // try every pass that could end today
-            best = std::min(best, dp[std::max(0, d - len)] + price);
-        dp[d] = best;
-    }
-    return dp[last];
-}
+    for d in range(1, last + 1):
+        if d not in travel:              # not travelling, nothing new to pay for
+            dp[d] = dp[d - 1]
+            continue
+        # travelling today: some pass must cover day d, so try each one ending here
+        # max(0, ...): a pass may start before day 1
+        dp[d] = min(dp[max(0, d - length)] + price    # every pass that could end today
+                    for length, price in passes)
+    return dp[last]
 ```
 
 So time becomes O of D times P... for P passes.
@@ -1047,6 +1111,8 @@ So time becomes O of D times P... for P passes.
     const KEEP_AFTER_COMPRESS = 4;       // messages = latest 2 turns
     const FENCE = '```';
     const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+    const DEFAULT_LANG = 'python';       // code is written in this unless the question names another language
+    const CODE_WIDTH = 60;               // wide layout: share of the window the code pane takes, in percent
 
     /* ---------------- Bank + default resume ---------------- */
     function parseBank(src) {
@@ -1084,7 +1150,7 @@ So time becomes O of D times P... for P passes.
     const state = {
       resume: DEFAULT_RESUME,
       runMode: 'sim', fastMode: true, effortMode: 'auto', contextMode: 'smart',
-      cacheTtl: '1h', compModel: 'claude-haiku-5-5', autoCompress: true, fallbacks: true, textSize: 'm',
+      cacheTtl: '1h', compModel: 'claude-haiku-5-5', autoCompress: true, fallbacks: true, textSize: 'm', codeWidth: CODE_WIDTH,
       apiKey: '', saveToSession: false, saveToDevice: false,
       history: [], uncompressed: 0,
       permanentMemory: '', snapshots: [],
@@ -1098,7 +1164,7 @@ So time becomes O of D times P... for P passes.
       syncRepo: '', autoSync: true, lastSyncAt: 0, ghToken: '', syncing: false, syncAgain: false, applyingSync: false
     };
     const PERSIST = ['resume', 'runMode', 'fastMode', 'effortMode', 'contextMode', 'cacheTtl', 'compModel', 'autoCompress',
-      'fallbacks', 'textSize', 'history', 'uncompressed', 'permanentMemory', 'snapshots', 'dayNum', 'roundNum', 'sameDay',
+      'fallbacks', 'textSize', 'codeWidth', 'history', 'uncompressed', 'permanentMemory', 'snapshots', 'dayNum', 'roundNum', 'sameDay',
       'stats', 'sessionStart', 'library', 'curLabel', 'curDate', 'workspaceId',
       'libDeleted', 'libOrderAt', 'libSeen', 'resumeAt', 'resumeSig', 'syncRepo', 'autoSync', 'lastSyncAt'];
 
@@ -1229,6 +1295,7 @@ LENGTH OF THE SPOKEN TEXT (counted without the "..." pauses and without code). T
 FORMAT BY QUESTION TYPE:
 - Questions answered in speech (everything except coding): one short spoken paragraph.
 - Coding questions: first the spoken approach, saying the idea and how the code will go (thinking aloud is fine: "Okay so...", "Hmm..."). Then exactly one fenced code block with a language tag: the standard solution, as short as it can be while complete and correct. Then one spoken sentence: a quick check on the example if there is one, or the time and space complexity, spelled out.
+- Language of the code: Python, unless the question names another language, the [CURRENT CODE] being changed is in another language, or the task only makes sense in another one (a lock-free queue built on C++ atomics, a SQL query). Do not ask which language to use.
 - Comments in the code are there so the candidate can talk through it while typing. Put a short plain comment on each key line or step that says why it is there: the reasoning, the invariant, or the edge case it handles, not a restatement of the code. When a comment would make a line long, put it on its own line above the statement. Keep lines under about 80 characters where practical.
 - Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure, variable names and existing comments wherever possible so the change is easy to spot. Say in one spoken sentence what changes, output the full updated code block, then one short spoken sentence to close.
 - Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen. If a question that arrives with [CURRENT CODE] is not about that code at all, ignore the code and answer it as a normal spoken question.
@@ -1383,7 +1450,7 @@ ${bankAsExamples()}`;
       });
       let summary = ranges.map((r) => (r[0] === r[1] ? `L${r[0]}` : `L${r[0]}–${r[1]}`)).join(', ');
       if (!summary && removed) summary = `${removed} removed`;
-      return { rows, summary, any: changed.length + removed > 0 };
+      return { rows, summary, ranges, any: changed.length + removed > 0 };
     }
 
     /* Wrapped lines hang two columns past their own indent, so wrapped code still reads as code */
@@ -1392,14 +1459,17 @@ ${bankAsExamples()}`;
       return ` style="padding-left:calc(10px + ${k}ch);text-indent:-${k}ch"`;
     }
 
-    function renderCodeCard(lang, code, id, baseLines, note) {
-      const cleanLang = (lang || 'code').trim() || 'code';
+    /* Returns the card's html, its diff against baseLines (null when there is none, or it is a different problem)
+       and a plain-text summary line for the marker the wide layout leaves in the text column. */
+    function buildCodeCard(lang, code, id, baseLines, note) {
+      const cleanLang = (lang || DEFAULT_LANG).trim() || DEFAULT_LANG;
       const trimmed = code.replace(/\r\n/g, '\n').replace(/\n+$/, '');
       const lines = trimmed.split('\n').map((l) => l.replace(/\s+$/, ''));
       state.codeStore[id] = lines.join('\n');
 
       const diff = baseLines ? diffRows(baseLines, lines) : null;
       let rows = '', meta = `${esc(cleanLang)} · ${lines.length}L`, btns = '', cls = 'code-card wrap' + (note === 'updating…' ? ' pending' : '');
+      let ref = `${cleanLang} · ${lines.length}L`;
 
       if (diff && diff.any) {
         // fold long unchanged stretches (2 context lines each side) for Changes mode
@@ -1422,35 +1492,134 @@ ${bankAsExamples()}`;
           }
           const mk = r.k === 'add' ? '+' : r.k === 'mod' ? '~' : r.k === 'del' ? '–' : '';
           const g = (mk ? `<span class="mk">${mk}</span>` : '') + (r.n === null ? '' : r.n);
-          rows += `<tr class="${r.k === 'same' ? '' : r.k}${hide[x] ? ' fold' : ''}"><td class="gutter">${g}</td><td class="cline"${hang(r.text)}>${highlightLine(r.text, cleanLang)}</td></tr>`;
+          rows += `<tr class="${r.k === 'same' ? '' : r.k}${hide[x] ? ' fold' : ''}"${r.k !== 'same' && r.n !== null ? ` data-n="${r.n}"` : ''}><td class="gutter">${g}</td><td class="cline"${hang(r.text)}>${highlightLine(r.text, cleanLang)}</td></tr>`;
         }
-        meta += ` · <span class="upd">Updated ${esc(diff.summary)}</span>`;
+        // each changed range is a button that takes you to it; nothing scrolls on its own
+        const chips = diff.ranges.length
+          ? diff.ranges.map((r) => `<button class="jump" onclick="jumpLine(this, ${r[0]})">${r[0] === r[1] ? `L${r[0]}` : `L${r[0]}–${r[1]}`}</button>`).join('')
+          : `<button class="jump" onclick="jumpLine(this, 0)">${esc(diff.summary)}</button>`;
+        meta += ` · <span class="upd">Updated${chips}</span>`;
+        ref += ` · updated ${diff.summary}`;
         // the whole new code stays on screen with the changed lines marked; "Changes" folds the rest away on request
         btns += `<button class="code-btn" onclick="toggleChanges(this)">Full</button>`;
       } else {
         for (let i = 0; i < lines.length; i++) {
           rows += `<tr><td class="gutter">${i + 1}</td><td class="cline"${hang(lines[i])}>${highlightLine(lines[i], cleanLang)}</td></tr>`;
         }
-        if (diff) meta += ' · no changes';
+        if (diff) { meta += ' · no changes'; ref += ' · no changes'; }
       }
-      if (note) meta += ` · ${esc(note)}`;
+      if (note) { meta += ` · ${esc(note)}`; ref += ` · ${note}`; }
       btns += `<button class="code-btn on" onclick="toggleWrap(this)">Wrap</button><button class="code-btn" onclick="copyCode('${id}', this)">Copy</button>`;
-      return `<div class="${cls}"><div class="code-head" onclick="this.parentElement.classList.remove('gone')"><span class="code-meta">${meta}</span><span class="code-btns">${btns}</span></div><div class="code-scroll"><table class="code-table"><tbody>${rows}</tbody></table></div></div>`;
+      const html = `<div class="${cls}"><div class="code-head" onclick="this.parentElement.classList.remove('gone')"><span class="code-meta">${meta}</span><span class="code-btns">${btns}</span></div><div class="code-scroll"><table class="code-table"><tbody>${rows}</tbody></table></div></div>`;
+      return { html, diff, ref };
+    }
+    const renderCodeCard = (lang, code, id, baseLines, note) => buildCodeCard(lang, code, id, baseLines, note).html;
+
+    /* The card for the answer's main code: on a phone it shows in place; on a wide screen the card is hidden,
+       a one-line marker stays in the text column and the code itself is painted into the pane on the left. */
+    function mainCodeWrap(lang, code, id, baseLines, note) {
+      const b = buildCodeCard(lang, code, id, baseLines, note);
+      return `<div class="codewrap main"><div class="code-ref">◀ code · ${esc(b.ref)}</div>${b.html}</div>`;
+    }
+
+    /* ---------------- Code pane (wide layout) ----------------
+       Shows the current code. It is repainted only when the code itself changes, and it keeps its scroll position
+       when it is: changed lines are marked instead. Only a different problem starts again from the top. */
+    const pane = { sig: '', turn: '' };
+    function paintPane(spec) {
+      const body = $('codeBody');
+      $('codePane').classList.remove('pending');
+      if (!spec) {
+        pane.sig = ''; pane.turn = '';
+        delete state.codeStore.pane;
+        body.innerHTML = '<div class="pane-empty">Code shows here.<br />When it is updated it stays where it is, and the changed lines are marked.</div>';
+        updateChangePills();
+        return;
+      }
+      const sig = [spec.turn, spec.lang, spec.base ? spec.base.join('\n') : '\u0000', spec.code].join('\u0001');
+      if (sig === pane.sig) return;                          // same code as on screen: leave it alone
+      const oldScroll = body.querySelector('.code-scroll'), oldCard = body.querySelector('.code-card');
+      const keep = oldScroll ? { top: oldScroll.scrollTop, left: oldScroll.scrollLeft } : null;
+      const noWrap = oldCard && !oldCard.classList.contains('wrap');
+      const built = buildCodeCard(spec.lang, spec.code, 'pane', spec.base || null, '');
+      body.innerHTML = built.html;
+      const card = body.querySelector('.code-card'), sc = body.querySelector('.code-scroll');
+      if (noWrap) { card.classList.remove('wrap'); card.querySelector('.code-btn[onclick^="toggleWrap"]').classList.remove('on'); }
+      const newProblem = spec.turn !== pane.turn && !spec.held && !built.diff;
+      if (keep && !newProblem) { sc.scrollTop = keep.top; sc.scrollLeft = keep.left; }
+      if (built.diff && built.diff.any) card.classList.add('flash');
+      pane.sig = sig; pane.turn = spec.turn;
+      updateChangePills();
+    }
+    /* A follow-up on the code on screen: the pane keeps what it shows, marks of the last update included.
+       It is repainted only if it is showing something else (a stopped, half-written answer). */
+    function holdPane(hold, turn, pending) {
+      const code = hold.lines.join('\n');
+      if (state.codeStore.pane !== code) paintPane({ lang: hold.lang, code, base: null, turn, held: true });
+      $('codePane').classList.toggle('pending', !!pending);
+    }
+
+    /* Changes that are out of view get a pill at the top or bottom edge of the pane instead of a scroll */
+    function changeHunks() {
+      const sc = $('codeBody').querySelector('.code-scroll');
+      if (!sc || !sc.offsetParent) return null;
+      const hunks = [];
+      let cur = null;
+      sc.querySelectorAll('tbody > tr').forEach((tr) => {
+        if (/(^| )(add|mod|del)( |$)/.test(tr.className)) {
+          if (cur) cur.last = tr; else { cur = { first: tr, last: tr }; hunks.push(cur); }
+        } else cur = null;
+      });
+      const box = sc.getBoundingClientRect();
+      hunks.forEach((h) => {
+        h.where = h.last.getBoundingClientRect().bottom <= box.top + 4 ? -1 : (h.first.getBoundingClientRect().top >= box.bottom - 4 ? 1 : 0);
+      });
+      return hunks;
+    }
+    function updateChangePills() {
+      const hunks = changeHunks() || [];
+      const above = hunks.filter((h) => h.where < 0).length, below = hunks.filter((h) => h.where > 0).length;
+      const label = (n, dir) => `${dir < 0 ? '▲' : '▼'} ${n} change${n === 1 ? '' : 's'} ${dir < 0 ? 'above' : 'below'}`;
+      $('chgUp').textContent = label(above, -1); $('chgUp').classList.toggle('show', above > 0);
+      $('chgDown').textContent = label(below, 1); $('chgDown').classList.toggle('show', below > 0);
+    }
+    function jumpChange(dir) {
+      const list = (changeHunks() || []).filter((h) => h.where === dir);
+      const h = dir < 0 ? list[list.length - 1] : list[0];
+      if (h) showRow(h.first);
+    }
+    /* Only ever called from a click: bring one change into view and flash it */
+    function showRow(row) {
+      const inPane = row.closest('.code-pane');
+      const box = inPane ? row.closest('.code-scroll') : $('stream');
+      const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+      box.scrollTo({ top: box.scrollTop + (r.top - b.top) - b.height / 3, behavior: 'smooth' });
+      for (let x = row; x && /(^| )(add|mod|del)( |$)/.test(x.className); x = x.nextElementSibling) {
+        x.classList.remove('hit'); void x.offsetWidth; x.classList.add('hit');
+      }
+    }
+    function jumpLine(btn, n) {
+      const card = btn.closest('.code-card');
+      const row = n ? card.querySelector(`tr[data-n="${n}"]`) : card.querySelector('tr.del');
+      if (row) showRow(row);
     }
 
     function unfold(tr) {
       let nx = tr.nextElementSibling;
       while (nx && nx.classList.contains('fold')) { nx.classList.remove('fold'); nx = nx.nextElementSibling; }
       tr.remove();
+      updateChangePills();
     }
     function toggleChanges(btn) {
       const card = btn.closest('.code-card');
       const on = card.classList.toggle('changes');
       btn.textContent = on ? 'Changes' : 'Full';
       btn.classList.toggle('on', on);
+      updateChangePills();
     }
     function toggleWrap(btn) {
       btn.classList.toggle('on', btn.closest('.code-card').classList.toggle('wrap'));
+      updateChangePills();
     }
     function copyCode(id, btn) {
       const code = state.codeStore[id] || '';
@@ -1522,7 +1691,8 @@ ${bankAsExamples()}`;
       return segs.filter((s) => s.type === 'code' || s.text.trim());
     }
 
-    /* One column at every width: spoken approach, then the code full width and wrapped, then the spoken wrap-up.
+    /* Phone: one column, spoken approach, then the code full width and wrapped, then the spoken wrap-up.
+       Wide: the same html, but the main code card is hidden in the text column and painted into the pane on the left.
        opts.base  = previous code lines, to mark what changed.
        opts.hold  = the code currently on screen ({lang, lines}) for a code-related follow-up: it stays in place
                     while the answer streams, is swapped for the new code once that block is complete, and is kept
@@ -1536,32 +1706,30 @@ ${bankAsExamples()}`;
       if (lastCodeIdx === -1 && !hold) {
         return `<div class="say">${segs.map((s) => renderTextBlock(s.text)).join('')}</div>`;
       }
-      const held = (note) => `<div class="codewrap">${renderCodeCard(hold.lang, hold.lines.join('\n'), `${turnPrefix}_base`, null, note)}</div>`;
+      const held = (note) => {
+        holdPane(hold, turnPrefix, note === 'updating…');
+        return mainCodeWrap(hold.lang, hold.lines.join('\n'), `${turnPrefix}_base`, null, note);
+      };
       let html = '', blockIdx = 0;
       segs.forEach((s, i) => {
         if (s.type !== 'code') { html += `<div class="saychunk">${renderTextBlock(s.text)}</div>`; return; }
         const isLast = i === lastCodeIdx;
         if (isLast && hold && s.open && !opts.final) html += held('updating…');
-        else html += `<div class="codewrap">${renderCodeCard(s.lang, s.code, `${turnPrefix}_${blockIdx++}`, isLast ? (opts.base || (hold && hold.lines) || null) : null)}</div>`;
+        else if (isLast) {
+          const base = opts.base || (hold && hold.lines) || null;
+          paintPane({ lang: s.lang || DEFAULT_LANG, code: s.code, base, turn: turnPrefix, held: !!hold });
+          html += mainCodeWrap(s.lang, s.code, `${turnPrefix}_${blockIdx++}`, base);
+        } else html += `<div class="codewrap">${renderCodeCard(s.lang, s.code, `${turnPrefix}_${blockIdx++}`, null)}</div>`;
       });
       if (lastCodeIdx === -1) html += held(opts.final ? 'unchanged' : 'current code');
       return `<div class="split">${html}</div>`;
-    }
-
-    /* After a code update, bring the first changed line to the middle of the screen if it is out of view */
-    function centerFirstChange(bodyEl) {
-      const row = bodyEl.querySelector('tr.add, tr.mod, tr.del');
-      if (!row) return;
-      const stream = $('stream');
-      const r = row.getBoundingClientRect(), s = stream.getBoundingClientRect();
-      if (r.top < s.top + 40 || r.bottom > s.bottom - 40) stream.scrollTop += (r.top - s.top) - s.height / 2 + r.height / 2;
     }
 
     function lastCodeOf(md) {
       const codes = parseSegments(md).filter((s) => s.type === 'code' && !s.open);
       if (!codes.length) return null;
       const c = codes[codes.length - 1];
-      return { lang: c.lang || 'code', lines: c.code.replace(/\n+$/, '').split('\n').map((l) => l.replace(/\s+$/, '')) };
+      return { lang: c.lang || DEFAULT_LANG, lines: c.code.replace(/\n+$/, '').split('\n').map((l) => l.replace(/\s+$/, '')) };
     }
 
     /* ---------------- Offline bank matching + simulated turn ---------------- */
@@ -1779,7 +1947,7 @@ ${bankAsExamples()}`;
       const base = fresh && state.lastCode ? state.lastCode.lines : null;
       bodyEl.innerHTML = renderAnswer(answer, turnPrefix, { base, hold: fresh ? null : (hold || null), final: true });
       if (fresh) state.lastCode = fresh;
-      centerFirstChange(bodyEl);
+      // nothing scrolls after a code update: the changed lines are marked where they are
 
       const tag = sessionTag();
       state.history.push({ role: 'user', content: prompt, tag });
@@ -1824,7 +1992,11 @@ ${bankAsExamples()}`;
       const turnPrefix = 'c' + (++state.codeCounter);
       // code-related follow-up: the code on screen stays put until the answer says what replaces it
       const hold = cls.isFollowup && state.lastCode ? { lang: state.lastCode.lang, lines: state.lastCode.lines.slice() } : null;
-      const heldCard = (note) => (hold ? `<div class="split" style="margin-top:10px"><div class="codewrap">${renderCodeCard(hold.lang, hold.lines.join('\n'), `${turnPrefix}_base`, null, note)}</div></div>` : '');
+      const heldCard = (note) => {
+        if (!hold) return '';
+        holdPane(hold, turnPrefix, false);
+        return `<div class="split" style="margin-top:10px">${mainCodeWrap(hold.lang, hold.lines.join('\n'), `${turnPrefix}_base`, null, note)}</div>`;
+      };
       bodyEl.innerHTML = `<span class="thinking-line">Thinking (${effort})…</span>` + heldCard('current code');
       setBusy(true);
       setTopStatus('thinking', `Thinking… · <strong>${effort}</strong>`);
@@ -1887,6 +2059,7 @@ ${bankAsExamples()}`;
         }
       } finally {
         state.abortCtrl = null; state.simTimers = [];
+        $('codePane').classList.remove('pending');
         setBusy(false); save();
       }
     }
@@ -2053,6 +2226,7 @@ RULES:
     function startFreshCurrent() {
       state.permanentMemory = ''; state.snapshots = []; state.history = []; state.uncompressed = 0;
       state.lastCode = null; state.curLabel = ''; state.curDate = todayStr();
+      paintPane(null);
     }
     function wipeMemory() {
       if (!confirm('Clear the current interview: its ledger, undo snapshots, rolling buffer and the day/round counter? Saved interviews and the resume stay.')) return;
@@ -2575,6 +2749,7 @@ RULES:
       }
       state.history = []; state.uncompressed = 0;
       state.codeStore = Object.create(null); state.lastCode = null;
+      paintPane(null);
       save(); updateBadges();
       $('stream').innerHTML = emptyHintHtml('Screen cleared · resume and permanent memory intact');
       setTopStatus('', 'Ready');
@@ -2787,6 +2962,52 @@ RULES:
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); onSendOrStop(); }
     }
 
+    /* Wide layout: the bar between the code pane and the text column drags to resize; double-click resets it */
+    function setCodeWidth(pct, persist) {
+      const v = Math.round(Math.min(72, Math.max(38, Number(pct) || CODE_WIDTH)) * 10) / 10;
+      $('work').style.setProperty('--codew', v + '%');
+      if (persist) { state.codeWidth = v; save(); }
+      updateChangePills();
+      return v;
+    }
+    function initGrip() {
+      const grip = $('paneGrip');
+      let drag = false, cur = state.codeWidth;
+      grip.addEventListener('pointerdown', (e) => {
+        drag = true; grip.classList.add('drag'); e.preventDefault();
+        try { grip.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      grip.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const r = $('work').getBoundingClientRect();
+        cur = setCodeWidth((e.clientX - r.left) / r.width * 100, false);
+      });
+      const end = () => { if (!drag) return; drag = false; grip.classList.remove('drag'); setCodeWidth(cur, true); };
+      grip.addEventListener('pointerup', end);
+      grip.addEventListener('pointercancel', end);
+      grip.addEventListener('dblclick', () => { cur = setCodeWidth(CODE_WIDTH, true); });
+    }
+
+    /* Keyboard (Mac): Esc closes a panel or stops the answer, ⌘K goes to the question box, and typing anywhere lands in it */
+    function onGlobalKey(e) {
+      const open = document.querySelector('.modal-backdrop.open');
+      if (e.key === 'Escape') {
+        if (open) { closeModal(open.id); e.preventDefault(); }
+        else if (state.busy && state.abortCtrl) { state.abortCtrl.abort(); e.preventDefault(); }
+        return;
+      }
+      const input = $('promptInput');
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (open) closeModal(open.id);
+        input.focus();
+        return;
+      }
+      const tag = (e.target && e.target.tagName) || '';
+      if (!open && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && e.key !== ' ' &&
+          !/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) input.focus();
+    }
+
     /* Keep the composer docked above the on-screen keyboard (iOS Safari, Android foldables) */
     function fitViewport() {
       const vv = window.visualViewport;
@@ -2818,6 +3039,16 @@ RULES:
         if (state.autoSync) syncNow('open');
       }
       syncSettingsUI(); syncSessionUI(); updateBadges();
+      paintPane(null);
+      setCodeWidth(state.codeWidth, false);
+      initGrip();
+      // the pane's scroll box is rebuilt with the code, so listen on the pane itself (scroll does not bubble: capture)
+      let pillRaf = null;
+      const pillsSoon = () => { if (pillRaf === null) pillRaf = requestAnimationFrame(() => { pillRaf = null; updateChangePills(); }); };
+      $('codePane').addEventListener('scroll', pillsSoon, true);
+      window.addEventListener('resize', pillsSoon);
+      document.addEventListener('keydown', onGlobalKey);
+      if (window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) $('promptInput').focus();
       const kept = state.history.length / 2 | 0;
       $('stream').innerHTML = emptyHintHtml(
         `Resume locked: <code>${state.resume.trim() === DEFAULT_RESUME ? 'Jump clean' : 'custom'}</code> · <code>${state.runMode === 'sim' ? 'Offline bank' : 'Live API'}</code> · <code>D${state.dayNum}·R${state.roundNum}</code>` +
