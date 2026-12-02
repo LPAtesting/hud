@@ -175,6 +175,13 @@
     .note-box { border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
     .err-box { border: 1px solid rgba(191, 59, 51, 0.45); background: rgba(191, 59, 51, 0.1); color: #9B2C2C; }
     .err-box code { font-family: var(--mono); font-size: 12px; display: block; margin-top: 4px; color: #9B2C2C; }
+    .err-box .err-note { display: block; margin-top: 6px; font-size: 12.5px; }
+    .err-box .retry { margin-top: 8px; }
+    /* a question typed while the previous answer is still arriving waits here and is sent next */
+    .queued-row { display: none; align-items: center; gap: 8px; padding: 5px 12px; font-size: 12.5px; color: var(--muted); border-top: 1px dashed var(--border); background: var(--surface); min-width: 0; }
+    .queued-row.show { display: flex; }
+    .queued-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+    .queued-row button { border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 8px; min-height: 30px; padding: 0 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
 
     /* ---------- Code card ---------- */
     .code-card { border-radius: 10px; border: 1px solid var(--border); background: var(--code-bg); overflow: hidden; min-width: 0; }
@@ -456,6 +463,12 @@
       .btn-top { padding: 0 9px; }
       .pill { padding: 0 8px; }
     }
+    @media (max-width: 400px) {
+      /* keep the round button and its +R on screen on narrow phones */
+      .pill { padding: 0 5px; }
+      .ctl-row { gap: 4px; }
+      .round-btn { padding: 0 6px; }
+    }
     @media (max-width: 374px) {
       .cache-pill { display: none; }
     }
@@ -487,6 +500,7 @@
     <div id="paneGrip" class="pane-grip" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
     <div class="talk">
     <main id="stream" class="stream"></main>
+    <div id="queuedRow" class="queued-row"><b>Next:</b><span id="queuedText"></span><button onclick="cancelQueued()" aria-label="Take the queued question back">Take back</button></div>
 
     <footer class="composer">
       <div class="ctl-row">
@@ -505,7 +519,7 @@
       </div>
       <div class="input-row">
         <textarea id="promptInput" class="prompt-input" rows="1" placeholder="Type the question…" enterkeyhint="send"
-          title="Enter sends · Shift+Enter adds a line · ⌘K jumps here · Esc stops the answer"
+          title="Enter sends, or lines up your next question while an answer is still arriving · Shift+Enter adds a line · ⌘K jumps here · Esc stops the answer"
           autocapitalize="sentences" autocomplete="off" oninput="autoGrow(this)" onkeydown="onInputKey(event)"></textarea>
         <button id="sendBtn" class="send-btn" onclick="onSendOrStop()">Send</button>
       </div>
@@ -544,7 +558,7 @@
       <div class="field">
         <span class="field-label">Current interview</span>
         <div class="lib-top">
-          <input id="curLabel" class="text-input sans lib-label" placeholder="Label, e.g. Jump phone screen" autocomplete="off" onchange="setCurMeta()" />
+          <input id="curLabel" class="text-input sans lib-label" placeholder="Label, e.g. Phone screen" autocomplete="off" onchange="setCurMeta()" />
           <input id="curDate" class="text-input sans lib-date" type="date" onchange="setCurMeta()" />
         </div>
         <textarea id="memEditor" class="textarea sm" spellcheck="false" placeholder="Empty. Facts land here after the first compression."></textarea>
@@ -592,11 +606,11 @@
       <div class="btn-row">
         <button class="btn-primary" onclick="saveAndLockResume()">Save &amp; lock</button>
         <button class="btn-top" onclick="$('resumeFile').click()">Load .md / .txt</button>
-        <button class="btn-top" onclick="resetResume()">Jump default</button>
+        <button class="btn-top" onclick="resetResume()">Built-in sample</button>
         <button class="btn-top" onclick="closeModal('resumeModal')">Cancel</button>
       </div>
       <input id="resumeFile" type="file" accept=".md,.txt,text/plain,text/markdown" style="display:none" onchange="loadResumeFile(event)" />
-      <span class="hint warn">Changing the resume rewrites the cache once. Loading the whole Jump prep doc (~50k tokens) works, but the first request after each change is slower and costs more.</span>
+      <span class="hint warn">Changing the resume rewrites the cache once. Loading a whole preparation document (~50k tokens) works, but the first request after each change is slower and costs more.</span>
     </div>
   </div>
 
@@ -706,7 +720,7 @@
       </div>
 
       <button class="btn-top" style="min-height:42px" onclick="closeModal('settingsModal'); openModal('resumeModal')">Edit resume background</button>
-      <span class="hint">On a Mac or any wide window the code sits in its own pane on the left and the spoken text on the right, each with its own scroll. Drag the bar between them to resize (double-click resets it). When code is updated nothing scrolls: the changed lines are marked, and the green line numbers in the code header take you to them. Code is written in Python unless the question names another language. Keys: ⌘K jumps to the question box, Esc stops an answer or closes a panel.</span>
+      <span class="hint">On a Mac or any wide window the code sits in its own pane on the left and the spoken text on the right, each with its own scroll. Drag the bar between them to resize (double-click resets it). When code is updated nothing scrolls: the changed lines are marked, and the green line numbers in the code header take you to them. Code is written in Python unless the question names another language. Keys: ⌘K jumps to the question box, Esc stops an answer or closes a panel, and Enter while an answer is still arriving lines up your next question instead of stopping it. A request that fails because the service is busy or the network blinks is retried by itself twice; after that the question goes back in the box with an Ask again button. Effort: Auto answers coding questions at high effort and spoken ones at low; the Code pill uses high for everything and Quick uses low for everything. Starting a message with “New day:” or “Same day:” switches the day for you; the same words inside an ordinary question change nothing.</span>
     </div>
   </div>
 
@@ -728,10 +742,10 @@
     </div>
   </div>
 
-<!-- ================= Default resume background: "Jump clean" (Part 1 verbatim + prep-doc facts) ================= -->
+<!-- ================= Default resume background: built-in sample candidate (resume + background notes). No company or job description is assumed. ================= -->
 <script type="text/plain" id="resumeSrc">
 ELLYSSA TAN · Singapore
-(Part 1 below is the resume Jump receives. It is ground truth: every answer must agree with it.)
+(Part 1 below is the resume the interviewer has in front of them. It is ground truth: every answer must agree with it.)
 
 SUMMARY
 Software engineer with ~5 years building trading and data platforms, including 3+ years in Python and C++ on automated trading systems at Millennium. Focused on performance and reliability: tuning trade-execution throughput with Linux profiling tools, building Solace/Kafka market-data simulation infrastructure, and owning the data-correctness layer behind live systematic strategies. Partners closely with quantitative researchers, backend engineers, and the trading desk to turn business priorities into dependable platform improvements.
@@ -767,7 +781,7 @@ EDUCATION & RECOGNITION
 - National University of Singapore, Master of Technology in Software Engineering · 2024 - 2025 (part-time, alongside Millennium) · Distributed Systems, System Architecture, Data-Intensive Applications, Machine Learning
 - National University of Singapore, Graduate Diploma in Software Engineering · 2022 - 2023 (alongside Visa) · Valedictorian (top of cohort)
 
-BACKGROUND NOTES (from the Jump prep doc; they extend the resume and never contradict it)
+BACKGROUND NOTES (they extend the resume and never contradict it)
 Positioning: quant developer on the engineering side of a mid-frequency systematic desk. "The researchers decide what a strategy should do; I make the code that trades it fast, provably unchanged, and checked after the fact." Time in role: say "three-plus years" at Millennium and "about five years" in total.
 Do claim: latency work on the C++ order path with the backend team; reliability of the live market-data consumers and the replay rig; restructuring the deterministic simulation that runs production strategy code against a matching-engine exchange simulator; intraday kdb+/q checks on fills and positions.
 Do not claim: alpha research or signals; the exchange feed handlers (a separate market-data team owns them); an HFT path (it is kernel TCP, budget in the hundreds of microseconds); writing the matching engine; the official reconciliation or compliance rules; kernel bypass or hardware timestamping in production.
@@ -785,7 +799,7 @@ Stories:
 - S8 AIMie capstone. Five-person team; LangGraph supervisor routing to RAG, text-to-SQL and action agents; FastAPI, WebSockets, AWS ECS; an evaluation set every change had to pass. Best Project Prize.
 - S9 Home network-latency benchmark (personal). Two old desktops with Intel i210 NICs, hardware-timestamped UDP ping-pong; turning off interrupt coalescing mattered most. Next: DPDK and OpenOnload over AF_XDP.
 
-Motivation: not running from anything; the big pieces are delivered and owned by the team. The desk is mid-frequency, so the order path stops at standard kernel TCP; wants to go further down the stack (OS, network, hardware) at a firm where that engineering is the business. Why Jump: depth from the trading engine down to custom hardware; small teams of traders, engineers and researchers; a high standard of evidence in measurement.
+Motivation: not running from anything; the big pieces are delivered and owned by the team. The desk is mid-frequency, so the order path stops at standard kernel TCP; wants to go further down the stack (OS, network, hardware) at a firm where that engineering is the business. No particular company or job description is assumed: if asked why this firm or this role, answer from that motivation and from what the interviewer has said in this conversation, and never name a company the interviewer has not named.
 
 SENSITIVE FIGURES (possible oversharing about the current employer). Lead with relative terms ("about fifty percent", "roughly tenfold", "several times the peak"). Give a figure below only when the interviewer explicitly presses for it, and then only the one asked for.
 - [HIGH] S1: about 8k to 12k order events/s within a 250 µs p99 (open-loop, held 10 minutes); open p99 about 1.2 ms to about 110 µs; p50 about 30 µs to about 8 µs.
@@ -1015,8 +1029,8 @@ It was my own change... async logging on the order path. At the first live open,
 
 > Held back: no order was wrong; the log queue filled because production logs sat on slower storage. Replay proved the code, not the environment.
 
-Q: Why Jump?
-K: why jump, interested in jump, why this firm, why us
+Q: Why this firm?
+K: why this firm, why us, why this company, why do you want to join, why here, interested in us
 Mainly the depth. Our strategies are mid-frequency, so my work stops at kernel TCP... and I'd like to go further down the stack. I also work best close to researchers... like the teams here.
 
 Q: You seem happy at Millennium. Why leave?
@@ -1112,6 +1126,8 @@ So time becomes O of D times P... for P passes.
     const FENCE = '```';
     const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
     const DEFAULT_LANG = 'python';       // code is written in this unless the question names another language
+    const CODE_EFFORT = 'high';          // coding questions and code edits: more careful, slower
+    const TALK_EFFORT = 'low';           // spoken answers
     const CODE_WIDTH = 60;               // wide layout: share of the window the code pane takes, in percent
 
     /* ---------------- Bank + default resume ---------------- */
@@ -1157,7 +1173,7 @@ So time becomes O of D times P... for P passes.
       dayNum: 1, roundNum: 1, sameDay: true,
       library: [], curLabel: '', curDate: todayStr(), workspaceId: '',
       stats: { read: 0, write: 0, input: 0, turns: 0 }, sessionStart: Date.now(),
-      busy: false, compressing: false, abortCtrl: null, simTimers: [],
+      busy: false, compressing: false, abortCtrl: null, simTimers: [], queued: '', epoch: 0,
       codeStore: Object.create(null), codeCounter: 0, lastCode: null, simWarm: false,
       // sync bookkeeping: change stamps, tombstones for removed interviews, and the GitHub repo to sync through
       libDeleted: {}, libOrderAt: 0, libSeen: [], resumeAt: 0, resumeSig: '',
@@ -1165,7 +1181,7 @@ So time becomes O of D times P... for P passes.
     };
     const PERSIST = ['resume', 'runMode', 'fastMode', 'effortMode', 'contextMode', 'cacheTtl', 'compModel', 'autoCompress',
       'fallbacks', 'textSize', 'codeWidth', 'history', 'uncompressed', 'permanentMemory', 'snapshots', 'dayNum', 'roundNum', 'sameDay',
-      'stats', 'sessionStart', 'library', 'curLabel', 'curDate', 'workspaceId',
+      'stats', 'sessionStart', 'library', 'curLabel', 'curDate', 'workspaceId', 'lastCode',
       'libDeleted', 'libOrderAt', 'libSeen', 'resumeAt', 'resumeSig', 'syncRepo', 'autoSync', 'lastSyncAt'];
 
     const speedTest = { running: false, stop: false, rows: [], compress: null };
@@ -1189,6 +1205,7 @@ So time becomes O of D times P... for P passes.
         PERSIST.forEach((k) => { if (data[k] !== undefined && data[k] !== null) state[k] = data[k]; });
         if (!Array.isArray(state.history)) state.history = [];
         if (!Array.isArray(state.snapshots)) state.snapshots = [];
+        if (!state.lastCode || !Array.isArray(state.lastCode.lines) || !state.lastCode.lines.length) state.lastCode = null;
         if (!state.resume || !String(state.resume).trim()) state.resume = DEFAULT_RESUME;
         state.library = (Array.isArray(state.library) ? state.library : []).filter((e) => e && typeof e.memory === 'string' && e.id);
         // an untouched current interview always carries today's real date
@@ -1211,8 +1228,14 @@ So time becomes O of D times P... for P passes.
       /\b(lock-?free|spsc|mpsc|ring buffer|rolling vwap|permutation|subarray|substring|palindrome|knapsack|shortest path|topological|union.?find|trie|order book in)\b/i,
       /\b(minimum|maximum|longest|shortest|k-?th|number of ways|count the number)\b.*\b(cost|sum|path|sequence|permutation|subarray|substring|window|ticket|steps|coins|jumps)\b/i,
       /\bgiven an? (array|string|list|tree|graph|matrix|grid|stream)\b/i,
-      /\b(python|c\+\+|cpp|java|go|sql)\b.*\b(function|class|solution|script|query|parser|implement|write)\b/i
+      /\b(python|c\+\+|cpp|java|go|sql)\b.*\b(function|class|solution|script|query|parser|implement|write)\b/i,
+      // a bare task with no "write" or "implement" in it: "Merge two sorted lists", "Reverse a string in place"
+      /^\s*(please\s+)?(merge|reverse|rotate|sort|find|return|compute|calculate|count|check|detect|validate|remove|delete|insert|flatten|seriali[sz]e|deseriali[sz]e|generate|print|search|convert|parse|group|partition|swap|rearrange|determine|evaluate|simplify|decode|encode|solve|invert|clone)\b.*\b(lists?|arrays?|strings?|trees?|graphs?|matri(x|ces)|grids?|linked|nodes?|integers?|numbers?|intervals?|parenthes[ei]s|brackets?|anagrams?|duplicates?|median|stacks?|queues?|heaps?|bst|subsequences?|digits?|bits?|words?|characters?|elements?|pairs?|triplets?|islands?|palindromes?|primes?|cycle)\b/i,
+      // well-known problem names said on their own
+      /\b(valid parentheses|balanced (parentheses|brackets)|merge (two |k )?sorted|merge intervals|median of two|trapping rain ?water|coin change|climbing stairs|house robber|word (break|ladder|search)|n-?queens|number of islands|course schedule|binary search|merge ?sort|quick ?sort|heap ?sort|fizz ?buzz|fibonacci|k-?th (largest|smallest)|top k|three sum|3 ?sum|max(imum)? subarray|container with most water|edit distance|longest common|spiral matrix|sudoku|level order|lowest common ancestor|next permutation|group anagrams|min(imum)? stack|string to integer)\b/i
     ];
+    // about the person, however it is worded ("Tell me about a time you had to implement ..."): always a spoken answer
+    const BEHAVIOURAL = /^\s*(so,?\s+)?(tell me about (a|the|your|one|some|any)\b|describe (a|the) (time|situation)|give me an example|have you\b|(walk|talk) me through (your|a time)|what (is|was|are|were) (your|the (hardest|biggest|toughest|most))\b)|\b(a|the) time (when |that )?you\b/i;
     const EXPLICIT_CODE = /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|code it|code this|sql query)\b|^\s*coding\s*:|\bfrom scratch\b/i;
     const NEW_PROBLEM = /^\s*coding\s*:/i;          // an explicitly new coding question, never a follow-up on the code on screen
     const CONCEPTUAL = /^\s*(why|what|what's|whats|explain|compare|difference|how does|how do|how would you debug|how is|tell me|walk me|describe|when|design|introduce|do you|have you|are you)\b/i;
@@ -1222,7 +1245,7 @@ So time becomes O of D times P... for P passes.
        Yes when it talks about code or names something from it, or is a short edit request that is clearly not personal.
        "edit" says whether it asks for a change (medium effort) or only asks about the code (low effort). */
     const CODE_TALK = /\b(code|line \d+|function|method|variable|loop|complexit\w*|big.?o|runtime|run time|time and space|edge cases?|test cases?|bug|(your|this|that|the) (solution|approach|implementation)|dry run|trace through|walk me through it)\b/i;
-    const PERSONAL = /\b(tell me about|about yourself|yourself|your (background|experience|resume|cv|team|role|job|manager|career|weakness|strength|project|current|previous|last)|why (jump|leave|leaving|are you|do you want|this (firm|company|role))|incident|disagree\w*|conflict|pressure|stress|motivat\w*|salary|compensation|notice period|non.?compete|millennium|visa|hobb\w+|outside work|years from now)\b/i;
+    const PERSONAL = /\b(tell me about|about yourself|yourself|your (background|experience|resume|cv|team|role|job|manager|career|weakness|strength|project|current|previous|last)|why (us|here|leave|leaving|are you|do you want|this (firm|company|role))|incident|disagree\w*|conflict|pressure|stress|motivat\w*|salary|compensation|notice period|non.?compete|millennium|visa|hobb\w+|outside work|years from now)\b/i;
     const EDIT_VERB = /\b(change|modify|update|optimi[sz]e|handle|what if|instead|make it|add|remove|fix|support|extend|refactor|rewrite|switch|without|thread.?safe|generali[sz]e|configurable|faster|less memory|shorter|simpler|edge cases?)\b/i;
     function codeRelation(t) {
       if (!state.lastCode) return null;
@@ -1250,12 +1273,13 @@ So time becomes O of D times P... for P passes.
       const t = text.trim();
       const rel = codeRelation(t);
       const follow = !!rel;
-      if (state.effortMode === 'low') return { isCoding: follow, effort: 'low', isFollowup: follow };
-      if (state.effortMode === 'medium') return { isCoding: true, effort: 'medium', isFollowup: follow };
-      if (follow) return { isCoding: true, effort: rel.edit ? 'medium' : 'low', isFollowup: true };
+      if (state.effortMode === 'low') return { isCoding: follow, effort: TALK_EFFORT, isFollowup: follow };
+      if (state.effortMode === 'medium') return { isCoding: true, effort: CODE_EFFORT, isFollowup: follow };   // the Code pill
+      if (follow) return { isCoding: true, effort: rel.edit ? CODE_EFFORT : TALK_EFFORT, isFollowup: true };
+      if (BEHAVIOURAL.test(t) && !NEW_PROBLEM.test(t)) return { isCoding: false, effort: 'low', isFollowup: false };
       if (!EXPLICIT_CODE.test(t) && CONCEPTUAL.test(t)) return { isCoding: false, effort: 'low', isFollowup: false };
       const isCoding = CODING_PATTERNS.some((rx) => rx.test(t));
-      return { isCoding, effort: isCoding ? 'medium' : 'low', isFollowup: false };
+      return { isCoding, effort: isCoding ? CODE_EFFORT : TALK_EFFORT, isFollowup: false };
     }
 
     /* ---------------- System prompt (2 cached blocks) ---------------- */
@@ -1284,7 +1308,7 @@ The candidate reads the answer off a small screen while the interviewer waits, a
 9. Code and code comments keep normal notation and have no "..." pauses.
 Tone is calm, modest and first person. Never sound assertive or rehearsed.
 
-LENGTH OF THE SPOKEN TEXT (counted without the "..." pauses and without code). These are limits, not targets to reach: the usual mistake is an answer of 35 words where 22 was right. Hold to them through the shape of the answer (the number of short sentences given for each type), not by counting. Do not count words, plan or draft the answer in your reasoning: the candidate is waiting for the first word, so for a spoken answer start writing it straight away.
+LENGTH OF THE SPOKEN TEXT (counted without the "..." pauses and without code). These are limits, not targets to reach: the usual mistake is an answer of 35 words where 22 was right. Hold to them through the shape of the answer (the number of short sentences given for each type), not by counting. Do not count words, plan or draft the answer in your reasoning: the candidate is waiting for the first word, so for a spoken answer start writing it straight away. A coding problem is the exception: work it out properly before you write, because a correct solution matters more than the wait.
 - Resume, background, motivation, behavioural and story questions: about 30 words, never more than 35. That is three short sentences of about ten words each.
 - Technical questions answered in speech (fundamentals, internals, debugging, tools, data, probability, brainteasers, process): about 20 words, never more than 26. That is two short sentences of about ten words each, and no third sentence. A two-part question ("A versus B", "what does it cost, and when would you...") still fits: one clause for each part, and the detail waits for the follow-up. Only a multi-step fix, or an answer where you named a count, may go up to 30.
 - System design: about 30 words, never more than 38. The main structure in two or three sentences, then stop and let the interviewer steer.
@@ -1344,7 +1368,11 @@ ${bankAsExamples()}`;
 
     function buildRequestMessages(prompt, cls) {
       let current = `[SESSION CONTINUITY: ${state.sameDay ? 'SAME DAY' : 'NEW DAY'} | Day ${state.dayNum}, Round ${state.roundNum}]\n${prompt}`;
-      const attachCode = cls.isFollowup && state.lastCode && state.contextMode !== 'full';
+      // Full buffer already carries the code verbatim, unless a compression has since trimmed that turn away
+      const codeText = state.lastCode ? state.lastCode.lines.join('\n') : '';
+      const inBuffer = state.contextMode === 'full' && !!codeText &&
+        state.history.some((m) => m.role === 'assistant' && m.content.replace(/[ \t]+$/gm, '').includes(codeText));
+      const attachCode = cls.isFollowup && state.lastCode && !inBuffer;
       if (attachCode) {
         current += `\n\n[CURRENT CODE]\n${FENCE}${state.lastCode.lang}\n${state.lastCode.lines.join('\n')}\n${FENCE}`;
       }
@@ -1818,76 +1846,130 @@ ${bankAsExamples()}`;
       return e;
     }
 
-    async function runLiveClaudeTurn({ isCoding, effort, requestMessages, onDelta, onUsage }) {
+    /* A request that fails before any text has arrived (service busy, rate limit, network blink, no reply at all)
+       is retried by itself. NET can be lowered from the console when testing. */
+    const NET = { retryWaits: [1200, 3000], firstByteMs: 60000, stallMs: 180000 };   // high effort can think quietly for a while
+    const isTransient = (e) => !!e && e.name !== 'AbortError' &&
+      (e.transient === true || e.status === 429 || e.status === 529 || (e.status >= 500 && e.status <= 599));
+    const abortError = () => { const e = new Error('Aborted'); e.name = 'AbortError'; return e; };
+    function abortableWait(ms, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) { reject(abortError()); return; }
+        const onAbort = () => { clearTimeout(t); reject(abortError()); };
+        const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+
+    async function runLiveClaudeTurn({ isCoding, effort, requestMessages, onDelta, onUsage, onRetry }) {
       if (!state.apiKey.trim()) throw new Error('Missing Anthropic API key. Open ⚙ Settings to enter it, or switch to Offline bank.');
 
-      const ctrl = new AbortController();
-      state.abortCtrl = ctrl;
+      const userCtrl = new AbortController();      // Stop, Esc and Clear act on this one
+      state.abortCtrl = userCtrl;
+      let gotText = false;
 
-      const send = async (withFallback) => {
-        const body = {
-          model: MODEL_MAIN,
-          stream: true,
-          max_tokens: isCoding ? 16000 : 8000,     // a ceiling only. Adaptive thinking is always on and counts toward it: at 1,024 a spoken question that made the model think, or answer with code, came back empty or cut off
-          output_config: { effort },
-          system: buildSystemBlocks(),
-          messages: requestMessages
+      // One attempt = one request and its stream. It has its own controller so a connection that goes silent can be given up on.
+      const attemptOnce = async () => {
+        if (userCtrl.signal.aborted) throw abortError();
+        const ctrl = new AbortController();
+        const onUserAbort = () => ctrl.abort();
+        userCtrl.signal.addEventListener('abort', onUserAbort, { once: true });
+        let quiet = '', timer = null;
+        const watch = (ms, why) => { clearTimeout(timer); timer = setTimeout(() => { quiet = why; ctrl.abort(); }, ms); };
+        // anything that goes wrong on the wire: the user's Stop, our own time limit, or the network
+        const wire = async (promise) => {
+          try { return await promise; } catch (_) {
+            if (userCtrl.signal.aborted) throw abortError();
+            const e = new Error(quiet || 'Network/CORS error reaching api.anthropic.com. Check the connection or browser extensions.');
+            e.transient = true;
+            throw e;
+          }
         };
-        if (state.fastMode) body.speed = 'fast';
-        if (withFallback) body.fallbacks = 'default';
-        try {
-          return await fetch('https://api.anthropic.com/v1/messages', {
+        const send = (withFallback) => {
+          const body = {
+            model: MODEL_MAIN,
+            stream: true,
+            max_tokens: isCoding ? 32000 : 8000,     // a ceiling only. Adaptive thinking is always on and counts toward it: at 1,024 a spoken question that made the model think, or answer with code, came back empty or cut off
+            output_config: { effort },
+            system: buildSystemBlocks(),
+            messages: requestMessages
+          };
+          if (state.fastMode) body.speed = 'fast';
+          if (withFallback) body.fallbacks = 'default';
+          return wire(fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST', signal: ctrl.signal,
             headers: apiHeaders(withFallback ? { 'anthropic-beta': FALLBACK_BETA } : null),
             body: JSON.stringify(body)
-          });
-        } catch (netErr) {
-          if (netErr && netErr.name === 'AbortError') throw netErr;
-          throw new Error('Network/CORS error reaching api.anthropic.com. Check the connection or browser extensions.');
+          }));
+        };
+
+        try {
+          watch(NET.firstByteMs, `No reply from the API after ${Math.round(NET.firstByteMs / 1000)} seconds.`);
+          let res = await send(state.fallbacks);
+          if (!res.ok) {
+            let err = await apiError(res);
+            if (state.fallbacks && err.status === 400 && /fallback|anthropic-beta|beta/i.test(err.apiMessage || '')) {
+              state.fallbacks = false; save(); syncSettingsUI();       // this key or tier does not take the beta: carry on without it
+              res = await send(false);
+              if (!res.ok) err = await apiError(res); else err = null;
+            }
+            if (err) throw err;
+          }
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buf = '', outputTokens = 0, stopReason = null;
+
+          while (true) {
+            watch(NET.stallMs, `The answer stalled: nothing arrived for ${Math.round(NET.stallMs / 1000)} seconds.`);
+            const { done, value } = await wire(reader.read());
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop() || '';
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith('data:')) continue;
+              const raw = line.slice(5).trim();
+              if (!raw || raw === '[DONE]') continue;
+              let evt;
+              try { evt = JSON.parse(raw); } catch (_) { continue; }
+              if (evt.type === 'message_start' && evt.message && evt.message.usage) {
+                onUsage(evt.message.usage, false);
+              } else if (evt.type === 'content_block_delta' && evt.delta && evt.delta.type === 'text_delta' && evt.delta.text) {
+                gotText = true;
+                onDelta(evt.delta.text);
+              } else if (evt.type === 'message_delta') {
+                if (evt.usage && evt.usage.output_tokens) outputTokens = evt.usage.output_tokens;
+                if (evt.delta && evt.delta.stop_reason) stopReason = evt.delta.stop_reason;
+              } else if (evt.type === 'error' && evt.error) {
+                const e = new Error(evt.error.message || 'Anthropic stream error');
+                e.transient = true;                  // the service gave up part-way (overloaded, internal error)
+                throw e;
+              }
+            }
+          }
+          return { outputTokens, stopReason };
+        } finally {
+          clearTimeout(timer);
+          userCtrl.signal.removeEventListener('abort', onUserAbort);
         }
       };
 
-      let res = await send(state.fallbacks);
-      if (!res.ok) {
-        let err = await apiError(res);
-        if (state.fallbacks && err.status === 400 && /fallback|anthropic-beta|beta/i.test(err.apiMessage || '')) {
-          state.fallbacks = false; save(); syncSettingsUI();       // this key or tier does not take the beta: carry on without it
-          res = await send(false);
-          if (!res.ok) err = await apiError(res); else err = null;
-        }
-        if (err) throw err;
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let buf = '', outputTokens = 0, stopReason = null;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() || '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const raw = line.slice(5).trim();
-          if (!raw || raw === '[DONE]') continue;
-          let evt;
-          try { evt = JSON.parse(raw); } catch (_) { continue; }
-          if (evt.type === 'message_start' && evt.message && evt.message.usage) {
-            onUsage(evt.message.usage, false);
-          } else if (evt.type === 'content_block_delta' && evt.delta && evt.delta.type === 'text_delta' && evt.delta.text) {
-            onDelta(evt.delta.text);
-          } else if (evt.type === 'message_delta') {
-            if (evt.usage && evt.usage.output_tokens) outputTokens = evt.usage.output_tokens;
-            if (evt.delta && evt.delta.stop_reason) stopReason = evt.delta.stop_reason;
-          } else if (evt.type === 'error' && evt.error) {
-            throw new Error(evt.error.message || 'Anthropic stream error');
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await attemptOnce();
+        } catch (err) {
+          if (!err || err.name === 'AbortError') throw err;
+          if (gotText) { err.partial = true; throw err; }           // text is already on screen: never replace it silently
+          if (!isTransient(err) || attempt >= NET.retryWaits.length) {
+            if (attempt > 0) err.message += ` (tried ${attempt + 1} times)`;
+            throw err;
           }
+          if (onRetry) onRetry(attempt + 1, NET.retryWaits.length, err);
+          await abortableWait(NET.retryWaits[attempt], userCtrl.signal);
         }
       }
-      return { outputTokens, stopReason };
     }
 
     /* ---------------- Turn execution ---------------- */
@@ -1959,9 +2041,15 @@ ${bankAsExamples()}`;
       if (state.autoCompress && state.uncompressed >= AUTO_COMPRESS_AT) compressMemory('auto');
     }
 
+    /* Only an explicit marker counts: the cue at the very start followed by punctuation ("New day: …", "[same day] …"),
+       or a message that is nothing but the cue. The same words inside an ordinary question ("a same day trade",
+       "day two of an incident", "a different day count convention") change nothing. */
     function detectDayCue(prompt) {
-      if (/\b(new day|next day|another day|following day|day two|day 2|different day)\b/i.test(prompt) && state.sameDay) startNewDay(true);
-      else if (/\b(same day|still today|later today|earlier today)\b/i.test(prompt) && !state.sameDay) setSameDay();
+      const CUE = '(new day|next day|another day|following day|different day|day two|day 2|same day|still today|later today)';
+      const m = prompt.match(new RegExp(`^\\s*(?:[\\[(]\\s*${CUE}\\s*[\\])]|${CUE}\\s*(?:[:.,;—–-]|$))`, 'i'));
+      if (!m) return;
+      if (/same day|still today|later today/i.test(m[1] || m[2])) { if (!state.sameDay) setSameDay(); }
+      else if (state.sameDay) startNewDay(true);
     }
 
     async function onSendOrStop() {
@@ -1972,6 +2060,38 @@ ${bankAsExamples()}`;
       input.value = '';
       autoGrow(input);
       await executeTurn(prompt);
+    }
+
+    /* A question typed while the previous answer is still arriving is lined up, not lost: Enter no longer stops the answer.
+       One question waits at a time; it is sent as soon as the current answer ends or is stopped. */
+    function setQueued(text) {
+      state.queued = text || '';
+      $('queuedText').textContent = state.queued;
+      $('queuedRow').classList.toggle('show', !!state.queued);
+    }
+    function queueFromInput() {
+      const input = $('promptInput');
+      const prompt = input.value.trim();
+      if (!prompt || speedTest.running) return;
+      setQueued(prompt);
+      input.value = '';
+      autoGrow(input);
+    }
+    function cancelQueued() {
+      const text = state.queued, input = $('promptInput');
+      setQueued('');
+      if (text && !input.value.trim()) { input.value = text; autoGrow(input); }
+      input.focus();
+    }
+    function retryTurn(btn) {
+      if (state.busy) return;
+      const turn = btn.closest('.turn');
+      const q = turn && turn.dataset.q;
+      if (!q) return;
+      const input = $('promptInput');
+      if (input.value.trim() === q) { input.value = ''; autoGrow(input); }
+      btn.disabled = true;
+      executeTurn(q);
     }
 
     function showBankAnswer(item) {
@@ -1987,8 +2107,10 @@ ${bankAsExamples()}`;
       const cls = classifyPrompt(prompt);
       const { isCoding, effort } = cls;
       const requestMessages = buildRequestMessages(prompt, cls);
-      const { bodyEl } = newTurnEl(prompt, '');
-      const stream = $('stream');
+      const { turnEl, bodyEl } = newTurnEl(prompt, '');
+      turnEl.dataset.q = prompt;                 // for Ask again
+      const epoch = state.epoch;                 // Clear moves this on: a turn cut short by Clear saves nothing
+      let failed = false;
       const turnPrefix = 'c' + (++state.codeCounter);
       // code-related follow-up: the code on screen stays put until the answer says what replaces it
       const hold = cls.isFollowup && state.lastCode ? { lang: state.lastCode.lang, lines: state.lastCode.lines.slice() } : null;
@@ -2019,11 +2141,16 @@ ${bankAsExamples()}`;
       };
       const onDelta = (chunk) => { if (tFirst === null) tFirst = performance.now(); accText += chunk; schedulePaint(); };
       const onUsage = (usage, simulated) => setCachePill(usage, simulated);
+      const onRetry = (n, of, err) => {
+        const why = esc(String((err && err.message) || 'no reply').split(' — ')[0].slice(0, 70));
+        bodyEl.innerHTML = `<span class="thinking-line">${why}. Trying again (${n} of ${of})…</span>` + heldCard('current code');
+        setTopStatus('thinking', `Retry <strong>${n}</strong> of ${of} · ${effort}`);
+      };
 
       try {
         const result = await (state.runMode === 'sim'
           ? runSimulatedTurn({ prompt, isCoding, onDelta, onUsage })
-          : runLiveClaudeTurn({ isCoding, effort, requestMessages, onDelta, onUsage }));
+          : runLiveClaudeTurn({ isCoding, effort, requestMessages, onDelta, onUsage, onRetry }));
         if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
 
         const tEnd = performance.now();
@@ -2042,25 +2169,51 @@ ${bankAsExamples()}`;
           commitTurn(prompt, accText, bodyEl, turnPrefix, hold);
           if (result.stopReason === 'max_tokens') {
             bodyEl.insertAdjacentHTML('beforeend', `<div class="note-box" style="margin-top:8px">Cut off at the token limit. Ask “continue” to get the rest.</div>`);
+          } else if (state.runMode === 'live' && !result.stopReason) {
+            bodyEl.insertAdjacentHTML('beforeend', `<div class="note-box" style="margin-top:8px">The connection closed before the answer was marked finished, so its last words may be missing.</div>`);
           }
           setTopStatus('', `<strong>${ttft.toFixed(1)}s</strong> ttft · <strong>${((tEnd - t0) / 1000).toFixed(1)}s</strong> · <strong>${tps}</strong> t/s · ${effort}`);
         }
       } catch (err) {
         if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
         if (err && err.name === 'AbortError') {
-          bodyEl.innerHTML = accText ? renderAnswer(accText, turnPrefix, { hold, final: true }) : `<span class="thinking-line">Stopped.</span>` + heldCard('unchanged');
+          if (accText.trim() && epoch === state.epoch) {
+            // what was on screen when you stopped may already have been said aloud, so it is remembered like any other answer
+            commitTurn(prompt, accText, bodyEl, turnPrefix, hold);
+            bodyEl.insertAdjacentHTML('beforeend', `<div class="note-box" style="margin-top:8px">Stopped early. What is shown above was kept in memory.</div>`);
+          } else if (epoch === state.epoch) {
+            bodyEl.innerHTML = `<span class="thinking-line">Stopped.</span>` + heldCard('unchanged');
+          }
           setTopStatus('', `Stopped · ${effort}`);
         } else if (err && err.name === 'NoMatch') {
           bodyEl.innerHTML = `<div class="note-box">${esc(err.message)}</div>` + heldCard('unchanged');
           setTopStatus('', 'Offline bank · no match');
         } else {
-          bodyEl.innerHTML = `<div class="err-box"><strong>Request failed</strong><code>${esc((err && err.message) || 'Unexpected error')}</code></div>` + heldCard('unchanged');
+          failed = true;
+          // whatever had already arrived stays on screen; the error goes underneath it
+          const partial = accText.trim() ? renderAnswer(accText, turnPrefix, { hold, final: true }) : '';
+          bodyEl.innerHTML = partial +
+            `<div class="err-box"${partial ? ' style="margin-top:10px"' : ''}><strong>${partial ? 'The connection failed part-way' : 'Request failed'}</strong>` +
+            `<code>${esc((err && err.message) || 'Unexpected error')}</code>` +
+            (partial ? '<span class="err-note">The answer above is incomplete and was not saved to memory.</span>' : '') +
+            `<button class="btn-top retry" onclick="retryTurn(this)">Ask again</button></div>` + (partial ? '' : heldCard('unchanged'));
           setTopStatus('error', `Error · ${effort}`);
+          const input = $('promptInput');
+          if (!input.value.trim() && !state.queued) { input.value = prompt; autoGrow(input); }   // nothing to retype
         }
       } finally {
         state.abortCtrl = null; state.simTimers = [];
         $('codePane').classList.remove('pending');
         setBusy(false); save();
+        const next = state.queued;
+        if (next && failed) {
+          // do not pile a new question on a failure: hand it back so you decide what to send
+          const input = $('promptInput');
+          if (!input.value.trim()) { setQueued(''); input.value = next; autoGrow(input); }
+        } else if (next) {
+          setQueued('');
+          setTimeout(() => { if (!state.busy) executeTurn(next); else setQueued(next); }, 0);
+        }
       }
     }
 
@@ -2119,7 +2272,7 @@ RULES:
         if (a.includes(FENCE)) {
           const cx = (plain.match(/[^.]*\bO of [^.]*\./i) || [''])[0].trim();
           sec.CODING_AND_TECH_LOG.push(`- ${tag} ${q} — ${short(cx || first, 160)}`);
-        } else if (/\b(millennium|visa|nus|jump|my team|i built|i owned|i led|our order|incident|percent)\b/i.test(plain)) {
+        } else if (/\b(millennium|visa|nus|my team|i built|i owned|i led|our order|incident|percent)\b/i.test(plain)) {
           sec.COMMITTED_FACTS.push(`- ${tag} ${q} — ${first}`);
         } else {
           sec.CODING_AND_TECH_LOG.push(`- ${tag} ${q} — ${short(first, 160)}`);
@@ -2188,6 +2341,7 @@ RULES:
       state.compressing = true;
       updateBadges();
       memStatus(`Compressing ${msgs.length / 2 | 0} turn(s)…`);
+      let ok = false;
       try {
         const old = state.permanentMemory;
         const next = state.runMode === 'sim' ? offlineCompress(old, msgs) : await liveCompress(old, msgs);
@@ -2196,8 +2350,11 @@ RULES:
         state.permanentMemory = next;
         if (!forcedMsgs) {
           state.uncompressed = Math.max(0, state.uncompressed - count);
-          state.history = state.history.slice(-Math.max(KEEP_AFTER_COMPRESS, state.uncompressed));
+          // keep the latest turns for the rolling window; turns that Clear took off the screen go as soon as they are in the ledger
+          const h = state.history, keepN = Math.max(KEEP_AFTER_COMPRESS, state.uncompressed), pendFrom = h.length - state.uncompressed;
+          state.history = h.filter((m, i) => i >= pendFrom || (!m.cleared && i >= h.length - keepN));
         }
+        ok = true;
         save();
         memStatus(`Compressed (${reason}) at ${new Date().toLocaleTimeString()} · about ${estTokens(next)} tokens. Block 2 cache rewrites on the next request.`);
       } catch (err) {
@@ -2205,6 +2362,8 @@ RULES:
       } finally {
         state.compressing = false;
         updateBadges(); refreshMemoryModal(true);
+        // cleared turns that arrived while this one was running still need filing
+        if (ok && state.autoCompress && state.uncompressed > 0 && state.history.some((m) => m.cleared)) compressMemory('clear');
       }
     }
 
@@ -2743,16 +2902,21 @@ RULES:
       return `<div id="emptyHint" class="empty-hint">${msg}<br /><button class="btn-primary" onclick="openModal('bankModal')">Open question bank</button></div>`;
     }
     function clearChat() {
+      state.epoch += 1;                           // a turn still running is dropped, not saved
+      setQueued('');
       if (state.busy && state.abortCtrl) state.abortCtrl.abort();
-      if (state.uncompressed > 0 && state.autoCompress) {
-        compressMemory('clear', state.history.slice(-state.uncompressed));   // keep the facts, drop the raw turns
-      }
-      state.history = []; state.uncompressed = 0;
+      // Keep the facts, drop the raw turns. Turns not yet in the ledger stay in the buffer, marked as cleared,
+      // until a compression has filed them: if that compression fails, nothing is lost and it is tried again.
+      const pending = state.autoCompress && state.uncompressed > 0 ? state.history.slice(-state.uncompressed) : [];
+      pending.forEach((m) => { m.cleared = true; });
+      state.history = pending; state.uncompressed = pending.length;
       state.codeStore = Object.create(null); state.lastCode = null;
       paintPane(null);
       save(); updateBadges();
-      $('stream').innerHTML = emptyHintHtml('Screen cleared · resume and permanent memory intact');
+      $('stream').innerHTML = emptyHintHtml('Screen cleared · resume and permanent memory intact' +
+        (pending.length ? `<br />${pending.length / 2 | 0} recent turn(s) are being filed into memory.` : ''));
       setTopStatus('', 'Ready');
+      if (pending.length) compressMemory('clear');
     }
 
     function storeKey() {
@@ -2893,7 +3057,7 @@ RULES:
           if (st.setup === 'full') { state.contextMode = 'full'; state.history = syntheticBuffer(30); state.lastCode = null; }
           status(`Step ${i + 1} of ${SPEED_STEPS.length}: ${st.phase} · ${st.label}…`);
 
-          const cls = { isCoding: !!st.coding, effort: st.coding ? 'medium' : 'low', isFollowup: !!st.followup && !!state.lastCode };
+          const cls = { isCoding: !!st.coding, effort: st.coding ? CODE_EFFORT : TALK_EFFORT, isFollowup: !!st.followup && !!state.lastCode };
           const row = { phase: st.phase, kind: st.kind, label: st.label, effort: cls.effort };
           const t0 = performance.now();
           let tFirst = null, text = '', usage = {};
@@ -2959,7 +3123,7 @@ RULES:
       el.style.height = Math.min(el.scrollHeight, 112) + 'px';
     }
     function onInputKey(e) {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); onSendOrStop(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (state.busy) queueFromInput(); else onSendOrStop(); }
     }
 
     /* Wide layout: the bar between the code pane and the text column drags to resize; double-click resets it */
@@ -3040,6 +3204,7 @@ RULES:
       }
       syncSettingsUI(); syncSessionUI(); updateBadges();
       paintPane(null);
+      if (state.lastCode) paintPane({ lang: state.lastCode.lang, code: state.lastCode.lines.join('\n'), base: null, turn: 'restored' });
       setCodeWidth(state.codeWidth, false);
       initGrip();
       // the pane's scroll box is rebuilt with the code, so listen on the pane itself (scroll does not bubble: capture)
@@ -3051,7 +3216,7 @@ RULES:
       if (window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) $('promptInput').focus();
       const kept = state.history.length / 2 | 0;
       $('stream').innerHTML = emptyHintHtml(
-        `Resume locked: <code>${state.resume.trim() === DEFAULT_RESUME ? 'Jump clean' : 'custom'}</code> · <code>${state.runMode === 'sim' ? 'Offline bank' : 'Live API'}</code> · <code>D${state.dayNum}·R${state.roundNum}</code>` +
+        `Resume locked: <code>${state.resume.trim() === DEFAULT_RESUME ? 'built-in sample' : 'custom'}</code> · <code>${state.runMode === 'sim' ? 'Offline bank' : 'Live API'}</code> · <code>D${state.dayNum}·R${state.roundNum}</code>` +
         (kept ? `<br />${kept} earlier turn(s) still in the rolling buffer.` : '') +
         '<br />Type a question, or pick one from the bank.');
       $('resumeEditor').addEventListener('input', resumeHint);
