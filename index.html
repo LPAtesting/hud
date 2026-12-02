@@ -675,8 +675,8 @@
       <div class="field">
         <span class="field-label">Memory compression</span>
         <div class="seg">
-          <button id="cmp-haiku" class="seg-btn" onclick="setCompModel('claude-haiku-5-5')">Haiku 5.5</button>
           <button id="cmp-opus" class="seg-btn" onclick="setCompModel('claude-opus-5-5')">Opus 5.5 (low)</button>
+          <button id="cmp-haiku" class="seg-btn" onclick="setCompModel('claude-haiku-5-5')">Haiku 5.5</button>
         </div>
         <label class="check-row">
           <input id="autoCompressCheck" type="checkbox" onchange="onAutoCompressToggle()" />
@@ -1120,6 +1120,7 @@ So time becomes O of D times P... for P passes.
     const $ = (id) => document.getElementById(id);
     const LS_KEY = 'opus_hud_perm_memory_v1';
     const MODEL_MAIN = 'claude-opus-5-5';
+    const DEFAULTS_VER = 2;              // raise when a default setting changes and saved settings should follow it once (see load())
     const MAX_DOM_TURNS = 30;
     const AUTO_COMPRESS_AT = 8;          // messages = 4 user + 4 assistant
     const KEEP_AFTER_COMPRESS = 4;       // messages = latest 2 turns
@@ -1166,7 +1167,8 @@ So time becomes O of D times P... for P passes.
     const state = {
       resume: DEFAULT_RESUME,
       runMode: 'sim', fastMode: true, effortMode: 'auto', contextMode: 'smart',
-      cacheTtl: '1h', compModel: 'claude-haiku-5-5', autoCompress: true, fallbacks: true, textSize: 'm', codeWidth: CODE_WIDTH,
+      cacheTtl: '1h', compModel: 'claude-opus-5-5', autoCompress: true, fallbacks: true, textSize: 'm', codeWidth: CODE_WIDTH,
+      defaultsVer: DEFAULTS_VER,
       apiKey: '', saveToSession: false, saveToDevice: false,
       history: [], uncompressed: 0,
       permanentMemory: '', snapshots: [],
@@ -1179,7 +1181,7 @@ So time becomes O of D times P... for P passes.
       libDeleted: {}, libOrderAt: 0, libSeen: [], resumeAt: 0, resumeSig: '',
       syncRepo: '', autoSync: true, lastSyncAt: 0, ghToken: '', syncing: false, syncAgain: false, applyingSync: false
     };
-    const PERSIST = ['resume', 'runMode', 'fastMode', 'effortMode', 'contextMode', 'cacheTtl', 'compModel', 'autoCompress',
+    const PERSIST = ['resume', 'runMode', 'fastMode', 'effortMode', 'contextMode', 'cacheTtl', 'compModel', 'defaultsVer', 'autoCompress',
       'fallbacks', 'textSize', 'codeWidth', 'history', 'uncompressed', 'permanentMemory', 'snapshots', 'dayNum', 'roundNum', 'sameDay',
       'stats', 'sessionStart', 'library', 'curLabel', 'curDate', 'workspaceId', 'lastCode',
       'libDeleted', 'libOrderAt', 'libSeen', 'resumeAt', 'resumeSig', 'syncRepo', 'autoSync', 'lastSyncAt'];
@@ -1203,6 +1205,10 @@ So time becomes O of D times P... for P passes.
         if (!raw) return;
         const data = JSON.parse(raw);
         PERSIST.forEach((k) => { if (data[k] !== undefined && data[k] !== null) state[k] = data[k]; });
+        // Settings saved before the defaults changed move to the new defaults once (Opus 5.5 compression, Fast tier).
+        // A choice made after that is kept.
+        if (!(Number(data.defaultsVer) >= DEFAULTS_VER)) { state.compModel = 'claude-opus-5-5'; state.fastMode = true; }
+        state.defaultsVer = DEFAULTS_VER;
         if (!Array.isArray(state.history)) state.history = [];
         if (!Array.isArray(state.snapshots)) state.snapshots = [];
         if (!state.lastCode || !Array.isArray(state.lastCode.lines) || !state.lastCode.lines.length) state.lastCode = null;
@@ -1247,23 +1253,54 @@ So time becomes O of D times P... for P passes.
     const CODE_TALK = /\b(code|line \d+|function|method|variable|loop|complexit\w*|big.?o|runtime|run time|time and space|edge cases?|test cases?|bug|(your|this|that|the) (solution|approach|implementation)|dry run|trace through|walk me through it)\b/i;
     const PERSONAL = /\b(tell me about|about yourself|yourself|your (background|experience|resume|cv|team|role|job|manager|career|weakness|strength|project|current|previous|last)|why (us|here|leave|leaving|are you|do you want|this (firm|company|role))|incident|disagree\w*|conflict|pressure|stress|motivat\w*|salary|compensation|notice period|non.?compete|millennium|visa|hobb\w+|outside work|years from now)\b/i;
     const EDIT_VERB = /\b(change|modify|update|optimi[sz]e|handle|what if|instead|make it|add|remove|fix|support|extend|refactor|rewrite|switch|without|thread.?safe|generali[sz]e|configurable|faster|less memory|shorter|simpler|edge cases?)\b/i;
+    /* A new problem stated outright while other code is still on screen: "Implement an LRU cache", "In Java, write a
+       thread-safe singleton", "Could you write a function to merge two sorted lists?", "Given a grid ..., count the islands".
+       Words such as "function", "support" or "thread-safe", or a name the old code happens to share, must not turn it into an edit.
+       It is still a follow-up when it points back at the code: "Implement it iteratively", "Write a version without recursion",
+       "Write tests for this". */
+    const LEAD_IN = '((ok(ay)?|so|now|next|then|alright|right|great|good|nice|cool|please|and)[,.]?\\s+|' +
+      '(next|another|one more|last) (one|question|problem)[,.:]?\\s+|let\'?s (do|try) (another|one more)( one)?[,.:]?\\s+|' +
+      '(can|could|would) you\\s+|let\'?s\\s+|i\'?d like you to\\s+|i want you to\\s+)*';
+    const CODE_LANGS = 'python|c\\+\\+|cpp|c#|java|javascript|typescript|go|golang|rust|sql|kotlin|scala|swift|ruby';
+    const MAKE_VERB = 'implement|write|design|build|create|code up';
+    const NEW_STATEMENT = new RegExp(`^\\s*${LEAD_IN}((in|using|with)\\s+(${CODE_LANGS})[,:]?\\s+)?(please\\s+)?(${MAKE_VERB}|given an?)\\s`, 'i');
+    // asks for the code on screen to be redone or added to: "Implement it iteratively", "Can you write that in C++?",
+    // "Write a version without recursion", "Could you write some tests for this?"
+    const REWORK = new RegExp(
+      `\\b(${MAKE_VERB}|rewrite|redo|port|convert|translate)\\s+(it|this|that|them|those|these|the same)\\b` +
+      `|\\b(${MAKE_VERB})\\s+((an?|some|the|another|unit)\\s+)?([\\w-]+\\s+)?(version|variant|tests?)\\b(?!\\s+(control|numbers?|strings?|vectors?|history|store|manager|comparator|runner|framework|harness)\\b)`, 'i');
+    const POINTS_BACK = new RegExp(
+      `\\b(${MAKE_VERB})\\s+your\\b` +
+      `|\\b(${MAKE_VERB})\\s+the (code|function|method|class|solution|approach|implementation|algorithm|loop|query)\\b(?!\\s+(for|to|that|which)\\b)` +
+      '|\\b(instead|still|again|same)\\b|\\b(as well|too)\\W*$', 'i');
+    const statesNewProblem = (t) => NEW_STATEMENT.test(t) && !POINTS_BACK.test(t) && !REWORK.test(t);
+    /* A longer request for a change: it opens the way an edit request does and points at what is on screen
+       ("What if the array is already sorted, can you do it without the extra memory?"). */
+    const ASKS_CHANGE = /^\s*((ok(ay)?|so|and|but|now|right|great|good|nice|cool)[,.]?\s+)*(what if|what about|how about|can you|could you|can we|could we|would you|suppose|say|now|make|do|try|change|modify|update|rewrite|refactor|optimi[sz]e|extend|handle|add|remove|fix|support|switch)\b/i;
+    const POINTS_AT_IT = /\b(it|this|that|here|above)\b/i;
+
     function codeRelation(t) {
       if (!state.lastCode) return null;
       const code = state.lastCode.lines.map((l) => l.replace(/(#|\/\/).*$/, '')).join('\n');
       const names = (code.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) || [])
         .filter((w) => /_|[a-z][A-Z]/.test(w) || (w.length >= 5 && !new RegExp(`^(${KEYWORDS})$`).test(w)));
-      if (NEW_PROBLEM.test(t)) return null;
+      if (NEW_PROBLEM.test(t) || statesNewProblem(t)) return null;
       const lower = t.toLowerCase();
       const namesIt = [...new Set(names.map((w) => w.toLowerCase()))].some((w) => new RegExp(`\\b${w.replace(/[^a-z0-9_]/g, '')}\\b`).test(lower));
       const tt = t.replace(/\bFIX\b/g, ' ');             // the protocol name, not the verb "fix"
       const edit = EDIT_VERB.test(tt);
+      // not when it is about the person ("Have you had to write tests for ...") or a general question ("How do you write tests for ...")
+      if (REWORK.test(tt) && !PERSONAL.test(t) && !BEHAVIOURAL.test(t) && (!CONCEPTUAL.test(t) || POINTS_AT_IT.test(t))) return { edit: true };
       if (CODE_TALK.test(tt)) return { edit };
       if (PERSONAL.test(t)) return null;                  // about the person, not the code
       if (namesIt) return { edit };
-      if (edit && t.split(/\s+/).length <= 14) {
+      const words = t.split(/\s+/).length;
+      const pointsAtIt = POINTS_AT_IT.test(t);
+      // short edit requests count as they are; a longer one must open like a request and point at the code
+      if (edit && (words <= 14 || (words <= 32 && ASKS_CHANGE.test(tt) && pointsAtIt))) {
         // A general question ("How do you ... without ...?") that never points at the code is probably a new topic.
         // Keep the code attached in case it is not, but answer at low effort instead of treating it as an edit.
-        const general = CONCEPTUAL.test(t) && !/^\s*what if\b/i.test(t) && !/\b(it|this|that|here|above)\b/i.test(t);
+        const general = CONCEPTUAL.test(t) && !/^\s*what if\b/i.test(t) && !pointsAtIt;
         return { edit: !general };
       }
       return null;
