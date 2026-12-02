@@ -959,6 +959,92 @@ public:
 
 Push and pop... are both constant time.
 
+Q: Implement a single-producer, multi-consumer queue in C++ where every consumer sees every element
+K: multi-consumer, multi consumer, multiple consumers, spmc, register consumer, registerconsumer
+Okay so... one ring buffer, and each consumer keeps its own read position. A slot is only freed... once the slowest consumer has passed it. One lock, to start simple.
+
+```cpp
+#include <algorithm>
+#include <cstdint>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+using namespace std;
+
+template <typename ElementType>
+class SingleProducerMultiConsumerQueue {
+    // the state first: every method below reads or writes these
+    vector<ElementType> buf_;                // ring of slots
+    size_t mask_;                            // capacity - 1: seq & mask_ = slot
+    uint64_t head_ = 0;                      // oldest sequence still needed
+    uint64_t tail_ = 0;                      // next sequence the producer writes
+    unordered_map<int, uint64_t> cursors_;   // consumer id -> next seq to read
+    int next_id_ = 0;                        // id for the next consumer to register
+    mutex mu_;                               // one lock guards everything above
+
+    // helper: move head_ up to the slowest cursor, free what everyone has read
+    void Reclaim() {
+        uint64_t new_head = tail_;           // no consumers: everything is free
+        for (auto& kv : cursors_)
+            new_head = min(new_head, kv.second);
+        for (uint64_t s = head_; s < new_head; ++s)
+            buf_[s & mask_] = ElementType(); // let go of memory the slot holds
+        head_ = new_head;
+    }
+
+public:
+    // capacity has to be a power of 2, so the mask works
+    explicit SingleProducerMultiConsumerQueue(size_t capacity = 1024)
+        : buf_(capacity), mask_(capacity - 1) {}
+
+    int RegisterConsumer() {
+        lock_guard<mutex> lk(mu_);
+        int id = next_id_++;
+        cursors_[id] = tail_;                // a late joiner only sees new data
+        return id;
+    }
+
+    bool Enqueue(ElementType element) {
+        lock_guard<mutex> lk(mu_);
+        if (tail_ - head_ == buf_.size()) {
+            Reclaim();                       // only scan the consumers when full
+            if (tail_ - head_ == buf_.size())
+                return false;                // the slowest consumer is still behind
+        }
+        buf_[tail_ & mask_] = std::move(element);
+        ++tail_;
+        return true;
+    }
+
+    bool Dequeue(int consumer_id, ElementType* element) {
+        lock_guard<mutex> lk(mu_);
+        auto it = cursors_.find(consumer_id);
+        if (it == cursors_.end() || it->second == tail_)
+            return false;                    // unknown consumer, or nothing new
+        // copy, not move: the other consumers still need this slot
+        *element = buf_[it->second & mask_];
+        ++it->second;
+        return true;
+    }
+
+    bool IsEmpty(int consumer_id) {
+        lock_guard<mutex> lk(mu_);
+        auto it = cursors_.find(consumer_id);
+        return it == cursors_.end() || it->second == tail_;
+    }
+
+    bool UnregisterConsumer(int consumer_id) {
+        lock_guard<mutex> lk(mu_);
+        // its slots are reclaimed lazily, on the next full Enqueue
+        return cursors_.erase(consumer_id) > 0;
+    }
+};
+```
+
+So every call is constant time... except the reclaim, which scans the consumers.
+
+> Held back: the lock can go later, with an atomic tail and one atomic cursor per consumer; a slow consumer blocks the producer by design.
+
 Q: Rolling VWAP with O of one updates (Python)
 K: vwap, rolling vwap, volume weighted
 I'd keep running sums of price times quantity, and of volume... plus a queue of the trades in the window. New trades go in... and expired ones come out.
@@ -968,7 +1054,7 @@ from collections import deque
 
 class RollingVWAP:
     def __init__(self, window_ns: int):
-        self.window_ns = window_ns
+        self.window_ns = window_ns   # how far back the window reaches
         self.trades = deque()        # (ts, px, qty), oldest on the left
         self.pv = 0.0                # running sum of px * qty
         self.vol = 0                 # running sum of qty
@@ -1066,7 +1152,7 @@ from collections import deque
 
 class RollingVWAP:
     def __init__(self, window_ns: int, tick: float = 0.01):
-        self.window_ns = window_ns
+        self.window_ns = window_ns   # how far back the window reaches
         self.tick = tick             # price of one tick
         self.trades = deque()        # (ts, px_ticks, qty), oldest on the left
         self.pv = 0                  # running sum of px_ticks * qty, exact int
@@ -1361,6 +1447,18 @@ FORMAT BY QUESTION TYPE:
 - Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure, variable names and existing comments wherever possible so the change is easy to spot. Say in one spoken sentence what changes, output the full updated code block, then one short spoken sentence to close.
 - Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen. If a question that arrives with [CURRENT CODE] is not about that code at all, ignore the code and answer it as a normal spoken question.
 - If the question is ambiguous or garbled, ask one brief clarifying question in the same voice instead of guessing.
+
+ORDER OF THE CODE (every coding answer, in any language):
+The candidate types the code from the top line down while talking it through, so write it in the order a person would naturally build it: first what the solution holds, then what it does. Nothing is used above the line that introduces it.
+1. Imports or includes, only the ones the code uses.
+2. Constants, then any small supporting type the solution is built from (a list node, a trie node, a record), above the code that uses it.
+3. A class starts with its attributes, before any method. In Python that means __init__ is the first method and sets every attribute the class will ever use. In C++, Java and similar languages the data members are the first lines of the class body (in C++ they sit in the default private section, above "public:"), and the constructor is the first public thing after them. Give each attribute a short comment saying what it holds, because the methods are explained in terms of them. Never leave the data members for the bottom of the class, even though some style guides put them there.
+4. Private helper methods come next, above the methods that call them.
+5. Then the public methods in the order the object is used: set-up (register, add, insert), the write path, the read path, small queries (size, is empty), and tear-down last (unregister, remove). When the question gives a skeleton, an interface or a list of methods, keep its names, signatures and method order, and still put the attributes first.
+6. Plain functions follow the same rule: a helper function goes above the function that calls it, and the function the question asks for comes last. Inside a function: edge-case guards, then the working state (a comment on each variable saying what it means), then any nested helper, then the main loop, then the return.
+7. A usage example, a test or a main goes last, and only when the question asks for one.
+8. SQL: common table expressions in the order they feed each other, then the final select.
+A follow-up edit keeps this order: a new attribute joins the attributes at the top, and a new method goes where point 5 puts it.
 
 GROUNDING:
 - Answer from the resume, the background notes and Permanent Compressed Memory whenever they cover the topic. For anything they do not cover, make a reasonable, modest extension that fits the background and contradicts no earlier claim, metric or date.
