@@ -1313,6 +1313,13 @@ So time becomes O of D times P... for P passes.
     const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
 
     /* ---------------- Prompt classification ---------------- */
+    /* "Write", "create" or "code up", up to four words, then the thing to write: "Write an order book class",
+       "Write me a script that ...", "Code up a min-heap". The words in between belong to its name, so a word such as
+       "before", "for" or "tests" ends the search: "Would you write tests before the code?" is not a coding question. */
+    const writeRx = (verbs, things) => new RegExp(
+      String.raw`\b(${verbs})\s+((me|us)\s+)?((a|an|the|some|one|your own)\s+)?` +
+      String.raw`((?!(before|after|than|about|under|when|while|without|with|for|to|of|in|on|at|by|from|that|which|or|and|tests?)\b)[\w+#'-]+\s+){0,4}?(\w+-)*` +
+      String.raw`(${things})\b`, 'i');
     const CODING_PATTERNS = [
       /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|two sum|linked list|binary tree|dynamic programming|lru cache|sliding window|backtracking|dijkstra|sql query|code it|code this)\b/i,
       /^\s*coding\s*:/i,
@@ -1320,7 +1327,20 @@ So time becomes O of D times P... for P passes.
       /\b(lock-?free|spsc|mpsc|ring buffer|rolling vwap|permutation|subarray|substring|palindrome|knapsack|shortest path|topological|union.?find|trie|order book in)\b/i,
       /\b(minimum|maximum|longest|shortest|k-?th|number of ways|count the number)\b.*\b(cost|sum|path|sequence|permutation|subarray|substring|window|ticket|steps|coins|jumps)\b/i,
       /\bgiven an? (array|string|list|tree|graph|matrix|grid|stream)\b/i,
-      /\b(python|c\+\+|cpp|java|go|sql)\b.*\b(function|class|solution|script|query|parser|implement|write)\b/i,
+      // a language before the thing to write: "Write a C++ function to parse ...", "In Python, write a class ...".
+      // "C++" and "C#" end in a symbol, so a word boundary cannot follow them: they are matched without one.
+      /(\b(python|cpp|java|go|sql|rust|javascript|typescript)\b|\bc\+\+|\bc#).*\b(function|class|solution|script|query|parser|implement|write|program|template|struct)\b/i,
+      // a request with the language after it: "Write a thread pool in C++", "Can you write a TTL cache in Python?"
+      /\b(write|implement|code up|create)\b.*\b(in|using)\s+(\b(python|cpp|java|golang|go|rust|sql|javascript|typescript|kotlin|scala|swift|ruby)\b|c\+\+|c#)/i,
+      // the language first, then the task: "In SQL: find sequence gaps per topic", "In Python, parse this log"
+      // (not "In Python, what's the difference between a list and a tuple?")
+      /^\s*(in|using)\s+(\b(python|cpp|java|golang|go|rust|sql|javascript|typescript|bash|shell)\b|c\+\+|c#)\s*[:,]\s*(please\s+)?(write|implement|code|create|build|find|get|return|list|select|show|compute|calculate|count|remove|delete|dedupe|de-?duplicate|merge|join|parse|reverse|sort|check|detect|generate|print|convert|group|rank|flag)\b/i,
+      // "Explain a Python decorator and write one", "Describe the approach, then code it"
+      /\b(and|then|now) (write|code|implement) (it|one|that|this)\b/i,
+      // something to write: "Write an order book class", "Write code to ...", "Create a function that ...", "Write a wrapper that ..."
+      writeRx('write|create|code up', 'function|method|class|struct|program|script|code|template|module|implementation|solution|query|command|one-?liner|regex|decorator|wrapper'),
+      // a component to write, with no "class" or language named: "Write a thread pool", "Code up a min-heap"
+      writeRx('write|code up', 'cache|queue|deque|stack|heap|buffer|pool|allocator|parser|tokeni[sz]er|lexer|iterator|generator|limiter|scheduler|engine|order ?book|counter|hash ?(map|table|set)|trie|vector|pointer|logger|mutex|lock|semaphore|singleton|validator|seriali[sz]er|calculator|interpreter|matcher|state machine|moving average|(standard )?deviation|variance|vwap|server|client'),
       // a bare task with no "write" or "implement" in it: "Merge two sorted lists", "Reverse a string in place"
       /^\s*(please\s+)?(merge|reverse|rotate|sort|find|return|compute|calculate|count|check|detect|validate|remove|delete|insert|flatten|seriali[sz]e|deseriali[sz]e|generate|print|search|convert|parse|group|partition|swap|rearrange|determine|evaluate|simplify|decode|encode|solve|invert|clone)\b.*\b(lists?|arrays?|strings?|trees?|graphs?|matri(x|ces)|grids?|linked|nodes?|integers?|numbers?|intervals?|parenthes[ei]s|brackets?|anagrams?|duplicates?|median|stacks?|queues?|heaps?|bst|subsequences?|digits?|bits?|words?|characters?|elements?|pairs?|triplets?|islands?|palindromes?|primes?|cycle)\b/i,
       // well-known problem names said on their own
@@ -1328,7 +1348,7 @@ So time becomes O of D times P... for P passes.
     ];
     // about the person, however it is worded ("Tell me about a time you had to implement ..."): always a spoken answer
     const BEHAVIOURAL = /^\s*(so,?\s+)?(tell me about (a|the|your|one|some|any)\b|describe (a|the) (time|situation)|give me an example|have you\b|(walk|talk) me through (your|a time)|what (is|was|are|were) (your|the (hardest|biggest|toughest|most))\b)|\b(a|the) time (when |that )?you\b/i;
-    const EXPLICIT_CODE = /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|code it|code this|sql query)\b|^\s*coding\s*:|\bfrom scratch\b/i;
+    const EXPLICIT_CODE = /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|code it|code this|sql query|(and|then|now) (write|code|implement) (it|one|that|this))\b|^\s*coding\s*:|\bfrom scratch\b/i;
     const NEW_PROBLEM = /^\s*coding\s*:/i;          // an explicitly new coding question, never a follow-up on the code on screen
     const CONCEPTUAL = /^\s*(why|what|what's|whats|explain|compare|difference|how does|how do|how would you debug|how is|tell me|walk me|describe|when|design|introduce|do you|have you|are you)\b/i;
     const FOLLOWUP = /\b(change|modify|update|optimi[sz]e|handle|what if|instead|make it|can you|could you|add|remove|fix|support|extend|refactor|rewrite|switch|without|thread.?safe|generali[sz]e|configurable|faster|less memory|edge case)\b/i;
