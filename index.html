@@ -779,12 +779,13 @@ AIMie: AI-Powered Manufacturing Chatbot · Agentic AI / Full-Stack · Award: Bes
 
 EDUCATION & RECOGNITION
 - National University of Singapore, Master of Technology in Software Engineering · 2024 - 2025 (part-time, alongside Millennium) · Distributed Systems, System Architecture, Data-Intensive Applications, Machine Learning
-- National University of Singapore, Graduate Diploma in Software Engineering · 2022 - 2023 (alongside Visa) · Valedictorian (top of cohort)
+- National University of Singapore, Graduate Diploma in Software Engineering · 2022 - 2023 (full-time, through Visa's traineeship programme) · Valedictorian (top of cohort)
 
 BACKGROUND NOTES (they extend the resume and never contradict it)
 Positioning: quant developer on the engineering side of a mid-frequency systematic desk. "The researchers decide what a strategy should do; I make the code that trades it fast, provably unchanged, and checked after the fact." Time in role: say "three-plus years" at Millennium and "about five years" in total.
 Do claim: latency work on the C++ order path with the backend team; reliability of the live market-data consumers and the replay rig; restructuring the deterministic simulation that runs production strategy code against a matching-engine exchange simulator; intraday kdb+/q checks on fills and positions.
 Do not claim: alpha research or signals; the exchange feed handlers (a separate market-data team owns them); an HFT path (it is kernel TCP, budget in the hundreds of microseconds); writing the matching engine; the official reconciliation or compliance rules; kernel bypass or hardware timestamping in production.
+Education: the graduate diploma was full-time, never part-time, evenings or weekends. Joined Visa through a traineeship programme that combined the job and the diploma, so the two ran together; the programme no longer runs. The master's was the part-time one, alongside Millennium.
 
 Stories:
 - S1 Order-path latency tuning. At the open, order events arrive in clumps (one rebalance emits dozens of child orders at once), so tail latency broke the budget. Defined the metric first (highest rate held ten minutes inside the p99 budget), built an open-loop replay harness because closed-loop load hides queueing, profiled with perf, flame graphs and off-CPU views. Four costs removed: a contended mutex (replaced by a bounded SPSC ring with acquire/release atomics, head and tail on separate cache lines), hot-path heap allocations (object pools), synchronous logging (async binary logging), string-built FIX messages (templates). Proof: identical FIX output on deterministic replay, ThreadSanitizer, stress runs, shipped behind a config switch. Result: sustained throughput +50% within the same p99 budget; p99 at the open fell about tenfold. Own work: harness, profiling, queue, pooling; logging and FIX changes written with the component owners; host tuning by infrastructure.
@@ -1262,14 +1263,14 @@ So time becomes O of D times P... for P passes.
       library: [], curLabel: '', curDate: todayStr(), workspaceId: '',
       stats: { read: 0, write: 0, input: 0, turns: 0 }, sessionStart: Date.now(),
       busy: false, compressing: false, abortCtrl: null, simTimers: [], queued: '', epoch: 0,
-      codeStore: Object.create(null), codeCounter: 0, lastCode: null, simWarm: false,
+      codeStore: Object.create(null), codeCounter: 0, lastCode: null, earlierCode: [], simWarm: false,
       // sync bookkeeping: change stamps, tombstones for removed interviews, and the GitHub repo to sync through
       libDeleted: {}, libOrderAt: 0, libSeen: [], resumeAt: 0, resumeSig: '',
       syncRepo: '', autoSync: true, lastSyncAt: 0, ghToken: '', syncing: false, syncAgain: false, applyingSync: false
     };
     const PERSIST = ['resume', 'runMode', 'fastMode', 'effortMode', 'contextMode', 'cacheTtl', 'compModel', 'defaultsVer', 'autoCompress',
       'fallbacks', 'textSize', 'codeWidth', 'history', 'uncompressed', 'permanentMemory', 'snapshots', 'dayNum', 'roundNum', 'sameDay',
-      'stats', 'sessionStart', 'library', 'curLabel', 'curDate', 'workspaceId', 'lastCode',
+      'stats', 'sessionStart', 'library', 'curLabel', 'curDate', 'workspaceId', 'lastCode', 'earlierCode',
       'libDeleted', 'libOrderAt', 'libSeen', 'resumeAt', 'resumeSig', 'syncRepo', 'autoSync', 'lastSyncAt'];
 
     const speedTest = { running: false, stop: false, rows: [], compress: null };
@@ -1298,6 +1299,8 @@ So time becomes O of D times P... for P passes.
         if (!Array.isArray(state.history)) state.history = [];
         if (!Array.isArray(state.snapshots)) state.snapshots = [];
         if (!state.lastCode || !Array.isArray(state.lastCode.lines) || !state.lastCode.lines.length) state.lastCode = null;
+        state.earlierCode = state.lastCode && Array.isArray(state.earlierCode)
+          ? state.earlierCode.filter((b) => b && Array.isArray(b.lines) && b.lines.length).slice(0, 4) : [];
         if (!state.resume || !String(state.resume).trim()) state.resume = DEFAULT_RESUME;
         state.library = (Array.isArray(state.library) ? state.library : []).filter((e) => e && typeof e.memory === 'string' && e.id);
         // an untouched current interview always carries today's real date
@@ -1320,6 +1323,10 @@ So time becomes O of D times P... for P passes.
       String.raw`\b(${verbs})\s+((me|us)\s+)?((a|an|the|some|one|your own)\s+)?` +
       String.raw`((?!(before|after|than|about|under|when|while|without|with|for|to|of|in|on|at|by|from|that|which|or|and|tests?)\b)[\w+#'-]+\s+){0,4}?(\w+-)*` +
       String.raw`(${things})\b`, 'i');
+    /* A request for tests, with or without a verb: "Now a unit test for the price setter", "Write tests for the cache",
+       "Can you add a test that late updates are ignored?". A question about the person does not open this way
+       ("Do you write tests for your code?"), and "Would you write tests before the code?" asks for no tests. */
+    const TEST_ASK = /^\s*((ok(ay)?|so|now|next|then|and|alright|right|great|good|nice|cool|please)[,.]?\s+|(can|could|would) you\s+|let'?s\s+|i'?d like\s+(you to\s+)?)*((please\s+)?(write|add|give me|show me|see|have|do|code up)\s+)?((a|an|some|the|a few|a couple of|two|three|more)\s+)?((unit|pytest|gtest|property[- ]based|regression|edge[- ]case)\s+)?tests?\s+(for|of|on|that|covering|to (check|cover|prove|show))\b/i;
     const CODING_PATTERNS = [
       /\b(write (a|the|some) (function|code|class|program)|implement|leetcode|two sum|linked list|binary tree|dynamic programming|lru cache|sliding window|backtracking|dijkstra|sql query|code it|code this)\b/i,
       /^\s*coding\s*:/i,
@@ -1341,6 +1348,8 @@ So time becomes O of D times P... for P passes.
       writeRx('write|create|code up', 'function|method|class|struct|program|script|code|template|module|implementation|solution|query|command|one-?liner|regex|decorator|wrapper'),
       // a component to write, with no "class" or language named: "Write a thread pool", "Code up a min-heap"
       writeRx('write|code up', 'cache|queue|deque|stack|heap|buffer|pool|allocator|parser|tokeni[sz]er|lexer|iterator|generator|limiter|scheduler|engine|order ?book|counter|hash ?(map|table|set)|trie|vector|pointer|logger|mutex|lock|semaphore|singleton|validator|seriali[sz]er|calculator|interpreter|matcher|state machine|moving average|(standard )?deviation|variance|vwap|server|client'),
+      // tests to write: "Now a unit test for the price setter"
+      TEST_ASK,
       // a bare task with no "write" or "implement" in it: "Merge two sorted lists", "Reverse a string in place"
       /^\s*(please\s+)?(merge|reverse|rotate|sort|find|return|compute|calculate|count|check|detect|validate|remove|delete|insert|flatten|seriali[sz]e|deseriali[sz]e|generate|print|search|convert|parse|group|partition|swap|rearrange|determine|evaluate|simplify|decode|encode|solve|invert|clone)\b.*\b(lists?|arrays?|strings?|trees?|graphs?|matri(x|ces)|grids?|linked|nodes?|integers?|numbers?|intervals?|parenthes[ei]s|brackets?|anagrams?|duplicates?|median|stacks?|queues?|heaps?|bst|subsequences?|digits?|bits?|words?|characters?|elements?|pairs?|triplets?|islands?|palindromes?|primes?|cycle)\b/i,
       // well-known problem names said on their own
@@ -1385,6 +1394,18 @@ So time becomes O of D times P... for P passes.
     const ASKS_CHANGE = /^\s*((ok(ay)?|so|and|but|now|right|great|good|nice|cool)[,.]?\s+)*(what if|what about|how about|can you|could you|can we|could we|would you|suppose|say|now|make|do|try|change|modify|update|rewrite|refactor|optimi[sz]e|extend|handle|add|remove|fix|support|switch)\b/i;
     const POINTS_AT_IT = /\b(it|this|that|here|above)\b/i;
 
+    /* Does the question point at something in this block of code? 2: it names a function, class or variable from it
+       ("set_price", "PriceStore"). 1: it says a two-part name in words ("the price setter" for set_price). 0: neither. */
+    function mentionsBlock(block, lower) {
+      const code = block.lines.map((l) => l.replace(/(#|\/\/).*$/, '')).join('\n');
+      const ids = [...new Set((code.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) || []).filter((w) => /_|[a-z][A-Z]/.test(w)))];
+      if (ids.some((w) => new RegExp(`\\b${w.toLowerCase()}\\b`).test(lower))) return 2;
+      return ids.some((w) => {
+        const parts = w.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split('_').filter((x) => x.length >= 3 && /^[a-z]/.test(x));
+        return parts.length >= 2 && parts.every((x) => new RegExp(`\\b${x}`).test(lower));
+      }) ? 1 : 0;
+    }
+
     function codeRelation(t) {
       if (!state.lastCode) return null;
       const code = state.lastCode.lines.map((l) => l.replace(/(#|\/\/).*$/, '')).join('\n');
@@ -1393,13 +1414,24 @@ So time becomes O of D times P... for P passes.
       if (NEW_PROBLEM.test(t) || statesNewProblem(t)) return null;
       const lower = t.toLowerCase();
       const namesIt = [...new Set(names.map((w) => w.toLowerCase()))].some((w) => new RegExp(`\\b${w.replace(/[^a-z0-9_]/g, '')}\\b`).test(lower));
+      /* An earlier block from this screen, when the question points at it and not at the code on screen: "Now a unit
+         test for the price setter" after a question on decorators is about the price class. Naming something from it
+         makes the question a follow-up on its own; describing it in words only says which block a follow-up is about. */
+      const pool = state.earlierCode || [];
+      let earlier = null, named = false;
+      if (pool.length && !mentionsBlock(state.lastCode, lower)) {
+        earlier = pool.find((b) => mentionsBlock(b, lower) === 2) || null;
+        named = !!earlier;
+        if (!earlier) earlier = pool.find((b) => mentionsBlock(b, lower) === 1) || null;
+      }
+      const on = (rel) => (earlier ? { ...rel, code: earlier } : rel);
       const tt = t.replace(/\bFIX\b/g, ' ');             // the protocol name, not the verb "fix"
       const edit = EDIT_VERB.test(tt);
       // not when it is about the person ("Have you had to write tests for ...") or a general question ("How do you write tests for ...")
-      if (REWORK.test(tt) && !PERSONAL.test(t) && !BEHAVIOURAL.test(t) && (!CONCEPTUAL.test(t) || POINTS_AT_IT.test(t))) return { edit: true };
-      if (CODE_TALK.test(tt)) return { edit };
+      if ((REWORK.test(tt) || TEST_ASK.test(tt)) && !PERSONAL.test(t) && !BEHAVIOURAL.test(t) && (!CONCEPTUAL.test(t) || POINTS_AT_IT.test(t))) return on({ edit: true });
+      if (CODE_TALK.test(tt)) return on({ edit });
       if (PERSONAL.test(t)) return null;                  // about the person, not the code
-      if (namesIt) return { edit };
+      if (namesIt || named) return on({ edit });
       const words = t.split(/\s+/).length;
       const pointsAtIt = POINTS_AT_IT.test(t);
       // short edit requests count as they are; a longer one must open like a request and point at the code
@@ -1407,7 +1439,7 @@ So time becomes O of D times P... for P passes.
         // A general question ("How do you ... without ...?") that never points at the code is probably a new topic.
         // Keep the code attached in case it is not, but answer at low effort instead of treating it as an edit.
         const general = CONCEPTUAL.test(t) && !/^\s*what if\b/i.test(t) && !pointsAtIt;
-        return { edit: !general };
+        return on({ edit: !general });
       }
       return null;
     }
@@ -1416,9 +1448,10 @@ So time becomes O of D times P... for P passes.
       const t = text.trim();
       const rel = codeRelation(t);
       const follow = !!rel;
-      if (state.effortMode === 'low') return { isCoding: follow, effort: TALK_EFFORT, isFollowup: follow };
-      if (state.effortMode === 'medium') return { isCoding: true, effort: CODE_EFFORT, isFollowup: follow };   // the Code pill
-      if (follow) return { isCoding: true, effort: rel.edit ? CODE_EFFORT : TALK_EFFORT, isFollowup: true };
+      const code = (rel && rel.code) || null;            // an earlier block the question is about, instead of the code on screen
+      if (state.effortMode === 'low') return { isCoding: follow, effort: TALK_EFFORT, isFollowup: follow, code };
+      if (state.effortMode === 'medium') return { isCoding: true, effort: CODE_EFFORT, isFollowup: follow, code };   // the Code pill
+      if (follow) return { isCoding: true, effort: rel.edit ? CODE_EFFORT : TALK_EFFORT, isFollowup: true, code };
       if (BEHAVIOURAL.test(t) && !NEW_PROBLEM.test(t)) return { isCoding: false, effort: 'low', isFollowup: false };
       if (!EXPLICIT_CODE.test(t) && CONCEPTUAL.test(t)) return { isCoding: false, effort: 'low', isFollowup: false };
       const isCoding = CODING_PATTERNS.some((rx) => rx.test(t));
@@ -1464,7 +1497,7 @@ FORMAT BY QUESTION TYPE:
 - Coding questions: first the spoken approach, saying the idea and how the code will go (thinking aloud is fine: "Okay so...", "Hmm..."). Then exactly one fenced code block with a language tag: the standard solution, as short as it can be while complete and correct. Then one spoken sentence: a quick check on the example if there is one, or the time and space complexity, spelled out.
 - Language of the code: Python, unless the question names another language, the [CURRENT CODE] being changed is in another language, or the task only makes sense in another one (a lock-free queue built on C++ atomics, a SQL query). Do not ask which language to use.
 - Comments in the code are there so the candidate can talk through it while typing. Put a short plain comment on each key line or step that says why it is there: the reasoning, the invariant, or the edge case it handles, not a restatement of the code. When a comment would make a line long, put it on its own line above the statement. Keep lines under about 80 characters where practical.
-- Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure, variable names and existing comments wherever possible so the change is easy to spot. Say in one spoken sentence what changes, output the full updated code block, then one short spoken sentence to close.
+- Coding follow-up edits: the message may include the current code under [CURRENT CODE]. Keep function names, structure, variable names and existing comments wherever possible so the change is easy to spot. Say in one spoken sentence what changes, output the full updated code block, then one short spoken sentence to close. When [CURRENT CODE] comes with a request for tests or other new code that uses it, write only the new code, use the exact names, signatures and argument names in [CURRENT CODE], and do not print the current code again.
 - Questions about the current code that need no change (its complexity, why a choice was made, a walk-through of an example): answer in spoken form only and do not print the code again; it is already on screen. If a question that arrives with [CURRENT CODE] is not about that code at all, ignore the code and answer it as a normal spoken question.
 - If the question is ambiguous or garbled, ask one brief clarifying question in the same voice instead of guessing.
 
@@ -1524,12 +1557,13 @@ ${bankAsExamples()}`;
     function buildRequestMessages(prompt, cls) {
       let current = `[SESSION CONTINUITY: ${state.sameDay ? 'SAME DAY' : 'NEW DAY'} | Day ${state.dayNum}, Round ${state.roundNum}]\n${prompt}`;
       // Full buffer already carries the code verbatim, unless a compression has since trimmed that turn away
-      const codeText = state.lastCode ? state.lastCode.lines.join('\n') : '';
+      const cur = (cls.isFollowup && cls.code) || state.lastCode;   // the code the question is about
+      const codeText = cur ? cur.lines.join('\n') : '';
       const inBuffer = state.contextMode === 'full' && !!codeText &&
         state.history.some((m) => m.role === 'assistant' && m.content.replace(/[ \t]+$/gm, '').includes(codeText));
-      const attachCode = cls.isFollowup && state.lastCode && !inBuffer;
+      const attachCode = cls.isFollowup && cur && !inBuffer;
       if (attachCode) {
-        current += `\n\n[CURRENT CODE]\n${FENCE}${state.lastCode.lang}\n${state.lastCode.lines.join('\n')}\n${FENCE}`;
+        current += `\n\n[CURRENT CODE]\n${FENCE}${cur.lang}\n${cur.lines.join('\n')}\n${FENCE}`;
       }
       if (state.contextMode === 'resume_only') return [{ role: 'user', content: current }];
 
@@ -2179,11 +2213,25 @@ ${bankAsExamples()}`;
       return { turnEl, bodyEl };
     }
 
+    /* After a turn, its new code (or the earlier block it went back to) is the code on screen. The blocks before it are
+       kept, newest first and at most four, so a later question can go back to one; a block the new code edits is dropped. */
+    function keepCode(now, from) {
+      const key = (b) => b.lines.join('\n');
+      const seen = new Set([key(now)]);
+      if (from && diffRows(from.lines, now.lines)) seen.add(key(from));
+      state.earlierCode = [from, state.lastCode, ...(state.earlierCode || [])]
+        .filter((b) => b && !seen.has(key(b)) && seen.add(key(b)))
+        .slice(0, 4).map((b) => ({ lang: b.lang, lines: b.lines.slice() }));
+      state.lastCode = now;
+    }
+
     function commitTurn(prompt, answer, bodyEl, turnPrefix, hold) {
       const fresh = lastCodeOf(answer);
-      const base = fresh && state.lastCode ? state.lastCode.lines : null;
+      const from = hold || state.lastCode;                // the code this turn worked from
+      const base = fresh && from ? from.lines : null;
       bodyEl.innerHTML = renderAnswer(answer, turnPrefix, { base, hold: fresh ? null : (hold || null), final: true });
-      if (fresh) state.lastCode = fresh;
+      const now = fresh || (hold && { lang: hold.lang, lines: hold.lines.slice() });
+      if (now) keepCode(now, from);
       // nothing scrolls after a code update: the changed lines are marked where they are
 
       const tag = sessionTag();
@@ -2268,7 +2316,8 @@ ${bankAsExamples()}`;
       let failed = false;
       const turnPrefix = 'c' + (++state.codeCounter);
       // code-related follow-up: the code on screen stays put until the answer says what replaces it
-      const hold = cls.isFollowup && state.lastCode ? { lang: state.lastCode.lang, lines: state.lastCode.lines.slice() } : null;
+      const target = cls.isFollowup ? (cls.code || state.lastCode) : null;
+      const hold = target ? { lang: target.lang, lines: target.lines.slice() } : null;
       const heldCard = (note) => {
         if (!hold) return '';
         holdPane(hold, turnPrefix, false);
@@ -2539,7 +2588,7 @@ RULES:
     }
     function startFreshCurrent() {
       state.permanentMemory = ''; state.snapshots = []; state.history = []; state.uncompressed = 0;
-      state.lastCode = null; state.curLabel = ''; state.curDate = todayStr();
+      state.lastCode = null; state.earlierCode = []; state.curLabel = ''; state.curDate = todayStr();
       paintPane(null);
     }
     function wipeMemory() {
@@ -3065,7 +3114,7 @@ RULES:
       const pending = state.autoCompress && state.uncompressed > 0 ? state.history.slice(-state.uncompressed) : [];
       pending.forEach((m) => { m.cleared = true; });
       state.history = pending; state.uncompressed = pending.length;
-      state.codeStore = Object.create(null); state.lastCode = null;
+      state.codeStore = Object.create(null); state.lastCode = null; state.earlierCode = [];
       paintPane(null);
       save(); updateBadges();
       $('stream').innerHTML = emptyHintHtml('Screen cleared · resume and permanent memory intact' +
